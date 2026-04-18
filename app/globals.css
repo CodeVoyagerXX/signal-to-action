@@ -1,0 +1,175 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-primary: #ffffff;
+  --bg-secondary: #f7f7f7;
+  --bg-panel: #fafafa;
+  --bg-card: #ffffff;
+  --bg-elevated: #f1f1f1;
+  --border: #d8d8d8;
+  --border-bright: #bfbfbf;
+  --text-primary: #111111;
+  --text-secondary: #2b2b2b;
+  --text-muted: #6b6b6b;
+  --signal: #111111;
+  --signal-dim: #444444;
+  --signal-glow: rgba(0, 0, 0, 0.08);
+  --action: #111111;
+  --action-glow: rgba(0, 0, 0, 0.08);
+  --success: #111111;
+  --font-display: 'Playfair Display', serif;
+  --font-mono: 'JetBrains Mono', monospace;
+  --font-sans: 'DM Sans', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* Scrollbars */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-bright);
+  border-radius: 2px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--signal);
+}
+
+/* Typography */
+.font-display { font-family: var(--font-display); }
+.font-mono { font-family: var(--font-mono); }
+.font-sans { font-family: var(--font-sans); }
+
+/* Signal badge pulse */
+@keyframes signalPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.6; transform: scale(0.85); }
+}
+
+.signal-dot {
+  animation: signalPulse 2s ease-in-out infinite;
+}
+
+/* Message fade-in */
+@keyframes msgIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.msg-in {
+  animation: msgIn 0.35s ease-out forwards;
+}
+
+/* Stage badge */
+@keyframes stageReveal {
+  from { opacity: 0; transform: scaleX(0.8); }
+  to { opacity: 1; transform: scaleX(1); }
+}
+.stage-reveal {
+  animation: stageReveal 0.25s ease-out forwards;
+  transform-origin: left;
+}
+
+/* Typing dots */
+@keyframes dot {
+  0%, 80%, 100% { opacity: 0.2; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-3px); }
+}
+.typing-dot:nth-child(1) { animation: dot 1.2s ease-in-out infinite 0s; }
+.typing-dot:nth-child(2) { animation: dot 1.2s ease-in-out infinite 0.2s; }
+.typing-dot:nth-child(3) { animation: dot 1.2s ease-in-out infinite 0.4s; }
+
+/* Grain overlay */
+.grain::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+  pointer-events: none;
+  opacity: 0.5;
+  z-index: 0;
+}
+
+/* Horizontal rule */
+.rule {
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+/* Glow effects */
+.signal-glow {
+  box-shadow: 0 0 20px var(--signal-glow);
+}
+.action-glow {
+  box-shadow: 0 0 20px var(--action-glow);
+}
+
+/* Input */
+input, textarea {
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+}
+
+/* Inline chip */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-family: var(--font-mono);
+  font-weight: 500;
+  letter-spacing: 0.05em;
+}
+
+.chip-research {
+  background: rgba(0, 0, 0, 0.06);
+  color: #111111;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+}
+.chip-generate {
+  background: rgba(0, 0, 0, 0.1);
+  color: #222222;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+}
+.chip-ab {
+  background: rgba(0, 0, 0, 0.14);
+  color: #333333;
+  border: 1px solid rgba(0, 0, 0, 0.22);
+}
+.chip-feedback {
+  background: rgba(0, 0, 0, 0.18);
+  color: #444444;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+}
+.chip-refined {
+  background: rgba(0, 0, 0, 0.22);
+  color: #555555;
+  border: 1px solid rgba(0, 0, 0, 0.28);
+}
