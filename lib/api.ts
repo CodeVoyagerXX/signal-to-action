@@ -15,6 +15,11 @@ export interface AnalyseStreamChunk {
 	detail?: string
 	done?: boolean
 	status?: string
+	type?: string // 'thinking', 'response', etc.
+	domain?: string // research domain name (e.g., 'market', 'competitor')
+	summary?: string // thinking/research summary
+	opportunities?: string[] // research opportunities
+	risks?: string[] // research risks
 }
 
 interface StreamHandlers {

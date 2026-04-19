@@ -16,9 +16,10 @@ interface ABCardProps {
   variantA: Variant
   variantB: Variant
   onSelect?: (variant: 'A' | 'B') => void
+  onDeploy?: (variant: 'A' | 'B') => void
 }
 
-export default function ABCard({ variantA, variantB, onSelect }: ABCardProps) {
+export default function ABCard({ variantA, variantB, onSelect, onDeploy }: ABCardProps) {
   const [selected, setSelected] = useState<'A' | 'B' | null>(null)
 
   const handleSelect = (v: 'A' | 'B') => {
@@ -175,11 +176,14 @@ export default function ABCard({ variantA, variantB, onSelect }: ABCardProps) {
         }}
       >
         {selected ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              type="button"
+              onClick={() => onDeploy?.(selected)}
               style={{
                 padding: '5px 14px',
                 borderRadius: 5,
+                border: 'none',
                 background: 'var(--signal)',
                 fontSize: 11,
                 fontWeight: 600,
@@ -189,7 +193,7 @@ export default function ABCard({ variantA, variantB, onSelect }: ABCardProps) {
               }}
             >
               Deploy Variant {selected}
-            </div>
+            </button>
             <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
               or type to refine
             </span>

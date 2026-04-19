@@ -1,9 +1,10 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
-import { Send, Zap, Plus, Mic, Sparkles, FileText, Search, GitBranch, BarChart2 } from 'lucide-react'
+import { Send, Square, Zap, Plus, Mic, Sparkles, FileText, Search, GitBranch, BarChart2 } from 'lucide-react'
 import StageBadge, { Stage } from './StageBadge'
 import ABCard from './ABCard'
+import BattleCard from './BattleCard'
 import ClarifyCard from './ClarifyCard'
 import IntelCard from './IntelCard'
 import GapMapCard from './GapMapCard'
@@ -11,6 +12,7 @@ import ReachMapCard from './ReachMapCard'
 import LinkedInPostCard from '@/components/LinkedInPostCard'
 import LiveProspectQueue from './LiveProspectQueue'
 import StreamResponseCard, { extractStreamDisplayText } from './StreamResponseCard'
+import { ThinkingBlock } from './ThinkingBlock'
 import type { SidebarTab } from './ContextPanel'
 import { HISTORY_RESEARCH_QUERY, HISTORY_RESEARCH_SOURCES } from '@/lib/historyResearch'
 import { streamAnalyse, type AnalyseStreamChunk } from '@/lib/api'
@@ -24,16 +26,42 @@ interface BaseMessage {
   timestamp: string
 }
 
+interface BattleCardMessage extends BaseMessage {
+  type: 'battlecard'
+  intro: string
+  usLabel: string
+  themLabel: string
+  usPoints: string[]
+  themPoints: string[]
+  gapStatement: string
+  keyDifferentiator: string
+  signalReference?: string
+}
 interface TextMessage extends BaseMessage {
   type: 'text'
   content: string
+  thinkingBlocks?: AnalyseStreamChunk[]
 }
 
 interface ABMessage extends BaseMessage {
   type: 'ab'
   intro: string
-  variantA: any
-  variantB: any
+  variantA: {
+    label: string
+    angle: string
+    subject?: string
+    hook: string
+    cta: string
+    score?: number
+  }
+  variantB: {
+    label: string
+    angle: string
+    subject?: string
+    hook: string
+    cta: string
+    score?: number
+  }
 }
 
 interface ClarifyMessage extends BaseMessage {
@@ -89,15 +117,43 @@ interface ProspectQueueMessage extends BaseMessage {
   intro: string
 }
 
-type Message = TextMessage | ABMessage | ClarifyMessage | IntelMessage | GapMapMessage | ReachMapMessage | LinkedInPostMessage | ProspectQueueMessage
+type Message = TextMessage | ABMessage | BattleCardMessage | ClarifyMessage | IntelMessage | GapMapMessage | ReachMapMessage | LinkedInPostMessage | ProspectQueueMessage
+
+type EmailSequenceVariant = {
+  id?: string
+  angle?: string
+  hypothesis?: string
+  signal_reference?: string
+  touch_1?: { subject?: string; body?: string; cta?: string }
+  touch_2?: { subject?: string; body?: string; cta?: string }
+  touch_3?: { subject?: string; body?: string; cta?: string }
+}
+
+type EmailSequenceAsset = {
+  variants?: EmailSequenceVariant[]
+}
+type BattleCardAsset = {
+  signal_reference?: string
+  us_label?: string
+  them_label?: string
+  us_points?: string[]
+  them_points?: string[]
+  gap_statement?: string
+  key_differentiator?: string
+}
 
 const QUICK_PROMPTS = [
   'Generate posts',
   'Do market research',
   'Build outreach sequence',
   'Run A/B variants',
+  'Generate battle card (demo)',
   'Analyze feedback signals',
 ]
+
+const BATTLE_CARD_DEMO_LABEL = 'Generate battle card (demo)'
+const BATTLE_CARD_DEMO_PROMPT =
+  'generate_battle_card: Create a battle card comparing our product vs the primary competitor using current research and include gap_statement plus key_differentiator.'
 
 const DEMO_MESSAGES: Message[] = [
   {
@@ -443,6 +499,7 @@ function MessageBubble({
   contentChannelId,
   onMoveContent,
   isStreaming,
+  onDeployVariant,
 }: {
   msg: Message
   selectedGapId: string | null
@@ -450,6 +507,7 @@ function MessageBubble({
   contentChannelId: string
   onMoveContent: (fromChannelId: string, toChannelId: string) => void
   isStreaming: boolean
+  onDeployVariant: (variant: 'A' | 'B', variantLabel: string) => void
 }) {
   const isUser = msg.role === 'user'
 
@@ -506,7 +564,16 @@ function MessageBubble({
 
         {/* Content */}
         {msg.type === 'text' && (
-          <StreamResponseCard text={msg.content} isStreaming={isStreaming} />
+          <>
+            {msg.thinkingBlocks && msg.thinkingBlocks.length > 0 && (
+              <div style={{ marginBottom: 12 }}>
+                {msg.thinkingBlocks.map((block, idx) => (
+                  <ThinkingBlock key={idx} chunk={block} isStreaming={isStreaming} />
+                ))}
+              </div>
+            )}
+            <StreamResponseCard text={msg.content} isStreaming={isStreaming} />
+          </>
         )}
 
         {msg.type === 'intel' && (
@@ -525,10 +592,31 @@ function MessageBubble({
 
         {msg.type === 'ab' && (
           <>
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.7, marginBottom: 6 }}>
-              {msg.intro}
-            </p>
-            <ABCard variantA={msg.variantA} variantB={msg.variantB} />
+            <div style={{ marginBottom: 8 }}>
+              <StreamResponseCard text={msg.intro} isStreaming={false} />
+            </div>
+            <ABCard
+              variantA={msg.variantA}
+              variantB={msg.variantB}
+              onDeploy={variant => onDeployVariant(variant, variant === 'A' ? msg.variantA.label : msg.variantB.label)}
+            />
+          </>
+        )}
+
+        {msg.type === 'battlecard' && (
+          <>
+            <div style={{ marginBottom: 8 }}>
+              <StreamResponseCard text={msg.intro} isStreaming={false} />
+            </div>
+            <BattleCard
+              usLabel={msg.usLabel}
+              themLabel={msg.themLabel}
+              usPoints={msg.usPoints}
+              themPoints={msg.themPoints}
+              gapStatement={msg.gapStatement}
+              keyDifferentiator={msg.keyDifferentiator}
+              signalReference={msg.signalReference}
+            />
           </>
         )}
 
@@ -880,6 +968,7 @@ export default function ChatWorkspace({
   const [contentChannelId, setContentChannelId] = useState('email')
   const bottomRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const streamAbortRef = useRef<AbortController | null>(null)
 
   const resolveStage = (action?: string): Stage | undefined => {
     if (!action) return undefined
@@ -892,21 +981,205 @@ export default function ChatWorkspace({
     return undefined
   }
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, typing])
+  const extractBalancedJsonObject = (input: string): string | null => {
+    const start = input.indexOf('{')
+    if (start === -1) return null
 
-  useEffect(() => {
-    setMessages([])
-    setInput('')
-    setTyping(false)
-    setSelectedGapId(null)
-    setContentChannelId('email')
-  }, [activeTab, workspaceSessionId])
+    let depth = 0
+    let inString = false
+    let escaped = false
 
-  const sendMessage = async () => {
-    const trimmedInput = input.trim()
-    if (!trimmedInput) return
+    for (let i = start; i < input.length; i += 1) {
+      const char = input[i]
+
+      if (inString) {
+        if (escaped) {
+          escaped = false
+        } else if (char === '\\') {
+          escaped = true
+        } else if (char === '"') {
+          inString = false
+        }
+        continue
+      }
+
+      if (char === '"') {
+        inString = true
+        continue
+      }
+
+      if (char === '{') depth += 1
+      if (char === '}') {
+        depth -= 1
+        if (depth === 0) {
+          return input.slice(start, i + 1)
+        }
+      }
+    }
+
+    return null
+  }
+
+  const parseDraftedAssetFromText = <T,>(rawText: string | undefined, assetKey: string): T | null => {
+    if (!rawText) return null
+    const markerMatch = rawText.match(new RegExp(`\\[Drafted:\\s*${assetKey}\\]`, 'i'))
+    if (!markerMatch) return null
+
+    const afterMarker = rawText.slice(markerMatch.index ?? 0)
+    const jsonCandidate = extractBalancedJsonObject(afterMarker)
+    if (!jsonCandidate) return null
+
+    try {
+      return JSON.parse(jsonCandidate) as T
+    } catch {
+      return null
+    }
+  }
+
+  const parseEmailSequenceFromText = (rawText?: string): EmailSequenceAsset | null => {
+    const parsed = parseDraftedAssetFromText<EmailSequenceAsset>(rawText, 'email_sequence')
+    if (!parsed || !Array.isArray(parsed.variants) || parsed.variants.length === 0) return null
+    return parsed
+  }
+
+  const parseBattleCardFromText = (rawText?: string): BattleCardAsset | null => {
+    const parsed = parseDraftedAssetFromText<BattleCardAsset>(rawText, 'battle_card')
+    if (!parsed) return null
+    if (!parsed.us_label || !parsed.them_label) return null
+    return parsed
+  }
+
+  const stripDraftedPayloadFromText = (rawText: string): string => {
+    const markerMatch = rawText.match(/\[Drafted:\s*[a-z_]+\]/i)
+    if (!markerMatch || markerMatch.index === undefined) return rawText
+    return rawText.slice(0, markerMatch.index).trim()
+  }
+
+  const sanitizeAgentDisplayText = (rawText: string): string => {
+    return rawText
+      .replace(/--- DEBUG:[\s\S]*?---------------------------------------/gi, '')
+      .replace(/(^|\n)\s*\[base_agent\].*/gi, '$1')
+      .replace(/(^|\n)\s*→\s*\[[^\]]+\].*/gi, '$1')
+      .replace(/\*\*THINK FIRST:\*\*[\s\S]*?(?=\n\s*\*\*Email Sequence Generated Successfully!\*\*|\n\s*🤖\s*Agent:|$)/gi, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+  }
+
+  const isEmailSequenceResponseChunk = (chunk: AnalyseStreamChunk): boolean => {
+    const action = (chunk.action || '').toLowerCase()
+    const node = (chunk.node || '').toLowerCase()
+    const text = chunk.text || ''
+
+    if (/\[Drafted:\s*email_sequence\]/i.test(text)) return true
+    if (action.includes('generate_email_sequence') || action.includes('email_sequence')) return true
+    if (node.includes('generate_email_sequence')) return true
+
+    return false
+  }
+
+  const isBattleCardResponseChunk = (chunk: AnalyseStreamChunk): boolean => {
+    const action = (chunk.action || '').toLowerCase()
+    const node = (chunk.node || '').toLowerCase()
+    const text = chunk.text || ''
+
+    if (/\[Drafted:\s*battle_card\]/i.test(text)) return true
+    if (action.includes('generate_battle_card') || action.includes('battle_card')) return true
+    if (node.includes('generate_battle_card')) return true
+
+    return false
+  }
+  const isValidVariant = (variant: EmailSequenceVariant): boolean => {
+    // Check if variant has meaningful data
+    const hasAngle = Boolean(variant.angle || variant.hypothesis)
+    const hasBody = Boolean(variant.touch_1?.body || variant.signal_reference)
+    const hasCta = Boolean(variant.touch_1?.cta)
+    
+    // At least 2 of these should be present
+    return [hasAngle, hasBody, hasCta].filter(Boolean).length >= 2
+  }
+
+  const normalizeEmailVariant = (variant: EmailSequenceVariant, fallbackLabel: 'A' | 'B') => {
+    const label = variant.id || fallbackLabel
+    const firstTouch = variant.touch_1 || {}
+
+    return {
+      label: `Variant ${label}`,
+      angle: variant.angle || variant.hypothesis || 'Email sequence variant',
+      subject: firstTouch.subject || undefined,
+      hook: firstTouch.body || variant.signal_reference || 'Generated email sequence variant',
+      cta: firstTouch.cta || 'Review sequence',
+      score: undefined,
+    }
+  }
+
+  const buildEmailSequenceMessage = (chunk: AnalyseStreamChunk, streamMessageId: string): ABMessage | null => {
+    const asset = chunk.asset as Record<string, unknown> | undefined
+    const emailSequenceFromAsset = asset?.email_sequence as EmailSequenceAsset | undefined
+    const emailSequenceFromText = parseEmailSequenceFromText(chunk.text)
+    const emailSequence = emailSequenceFromAsset || emailSequenceFromText
+    const variants = emailSequence?.variants || []
+
+    if (variants.length === 0) return null
+
+    // Prevent stale cards from rendering on unrelated conversational turns.
+    if (!isEmailSequenceResponseChunk(chunk)) return null
+    
+    // Only create AB card if variants have meaningful data
+    if (!isValidVariant(variants[0]) || !isValidVariant(variants[1] || variants[0])) {
+      return null
+    }
+
+    const first = normalizeEmailVariant(variants[0], 'A')
+    const second = normalizeEmailVariant(variants[1] || variants[0], 'B')
+
+    return {
+      id: streamMessageId,
+      role: 'agent',
+      type: 'ab',
+      stage: resolveStage(chunk.action) ?? 'generate',
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      intro: extractStreamDisplayText(stripDraftedPayloadFromText(chunk.text || '')) || 'Generated an email sequence with A/B variants.',
+      variantA: first,
+      variantB: second,
+    }
+  }
+
+  const buildBattleCardMessage = (chunk: AnalyseStreamChunk, streamMessageId: string): BattleCardMessage | null => {
+    const asset = chunk.asset as Record<string, unknown> | undefined
+    const battleCardFromAsset = asset?.battle_card as BattleCardAsset | undefined
+    const battleCardFromText = parseBattleCardFromText(chunk.text)
+    const battleCard = battleCardFromAsset || battleCardFromText
+
+    if (!battleCard) return null
+    if (!isBattleCardResponseChunk(chunk)) return null
+
+    const usPoints = Array.isArray(battleCard.us_points) ? battleCard.us_points.filter(Boolean) : []
+    const themPoints = Array.isArray(battleCard.them_points) ? battleCard.them_points.filter(Boolean) : []
+
+    if (!battleCard.us_label || !battleCard.them_label) return null
+    if (!battleCard.gap_statement || !battleCard.key_differentiator) return null
+    if (usPoints.length === 0 || themPoints.length === 0) return null
+
+    return {
+      id: streamMessageId,
+      role: 'agent',
+      type: 'battlecard',
+      stage: resolveStage(chunk.action) ?? 'generate',
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      intro: extractStreamDisplayText(stripDraftedPayloadFromText(chunk.text || '')) || 'Generated a battle card from current market signals.',
+      usLabel: battleCard.us_label,
+      themLabel: battleCard.them_label,
+      usPoints,
+      themPoints,
+      gapStatement: battleCard.gap_statement,
+      keyDifferentiator: battleCard.key_differentiator,
+      signalReference: battleCard.signal_reference,
+    }
+  }
+
+  const submitPrompt = async (prompt: string) => {
+    const trimmedInput = prompt.trim()
+    if (!trimmedInput || typing) return
 
     const userMsg: TextMessage = {
       id: Date.now().toString(),
@@ -915,20 +1188,79 @@ export default function ChatWorkspace({
       content: trimmedInput,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     }
+
     setMessages(prev => [...prev, userMsg])
     setInput('')
     setTyping(true)
 
     const streamMessageId = `${Date.now()}-stream`
+    const abortController = new AbortController()
+    streamAbortRef.current = abortController
     let hasStreamedText = false
     let streamDone = false
+    let thinkingBlocks: AnalyseStreamChunk[] = []
 
     const getDisplayText = (chunk: AnalyseStreamChunk): string => {
       if (typeof chunk.text !== 'string') return ''
-      return extractStreamDisplayText(chunk.text)
+      const extracted = extractStreamDisplayText(chunk.text)
+      return sanitizeAgentDisplayText(extracted)
     }
 
     const upsertStreamMessage = (chunk: AnalyseStreamChunk) => {
+      const battleCardMessage = buildBattleCardMessage(chunk, streamMessageId)
+      if (battleCardMessage) {
+        setMessages(prev => {
+          const index = prev.findIndex(msg => msg.id === streamMessageId)
+          if (index === -1) return [...prev, battleCardMessage]
+
+          const next = [...prev]
+          next[index] = battleCardMessage
+          return next
+        })
+        hasStreamedText = true
+        return
+      }
+
+      const emailSequenceMessage = buildEmailSequenceMessage(chunk, streamMessageId)
+      if (emailSequenceMessage) {
+        setMessages(prev => {
+          const index = prev.findIndex(msg => msg.id === streamMessageId)
+          if (index === -1) return [...prev, emailSequenceMessage]
+
+          const next = [...prev]
+          next[index] = emailSequenceMessage
+          return next
+        })
+        hasStreamedText = true
+        return
+      }
+
+      if (chunk.type === 'thinking') {
+        thinkingBlocks.push(chunk)
+        setMessages(prev => {
+          const index = prev.findIndex(msg => msg.id === streamMessageId)
+          if (index !== -1) {
+            const next = [...prev]
+            const existing = next[index] as TextMessage
+            next[index] = { ...existing, thinkingBlocks: [...thinkingBlocks] }
+            return next
+          }
+
+          return [
+            ...prev,
+            {
+              id: streamMessageId,
+              role: 'agent',
+              type: 'text',
+              content: '',
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+              thinkingBlocks: [...thinkingBlocks],
+            },
+          ]
+        })
+        return
+      }
+
       const chunkText = getDisplayText(chunk)
       if (!chunkText) return
 
@@ -948,6 +1280,7 @@ export default function ChatWorkspace({
               stage,
               content: chunkText,
               timestamp,
+              thinkingBlocks: thinkingBlocks.length > 0 ? [...thinkingBlocks] : undefined,
             },
           ]
         }
@@ -959,6 +1292,7 @@ export default function ChatWorkspace({
           content: chunkText,
           stage: stage ?? existing.stage,
           timestamp,
+          thinkingBlocks: thinkingBlocks.length > 0 ? [...thinkingBlocks] : existing.thinkingBlocks,
         }
         return next
       })
@@ -972,6 +1306,7 @@ export default function ChatWorkspace({
           use_mock: false,
         },
         {
+          signal: abortController.signal,
           onChunk: chunk => {
             if (chunk.error) {
               throw new Error(chunk.detail || chunk.error)
@@ -987,9 +1322,10 @@ export default function ChatWorkspace({
         }
       )
 
-      // Do not add noisy fallback messages for valid non-text/done-only stream completions.
       if (!hasStreamedText && !streamDone) return
     } catch (error) {
+      if (abortController.signal.aborted) return
+
       const message = error instanceof Error ? error.message : 'Failed to connect to analysis stream.'
       setMessages(prev => [
         ...prev,
@@ -1003,8 +1339,46 @@ export default function ChatWorkspace({
         },
       ])
     } finally {
+      if (streamAbortRef.current === abortController) {
+        streamAbortRef.current = null
+      }
       setTyping(false)
     }
+  }
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages, typing])
+
+  useEffect(() => {
+    setMessages([])
+    setInput('')
+    streamAbortRef.current?.abort()
+    streamAbortRef.current = null
+    setTyping(false)
+    setSelectedGapId(null)
+    setContentChannelId('email')
+  }, [activeTab, workspaceSessionId])
+
+  useEffect(() => {
+    return () => {
+      streamAbortRef.current?.abort()
+      streamAbortRef.current = null
+    }
+  }, [])
+
+  const stopStreaming = () => {
+    streamAbortRef.current?.abort()
+    streamAbortRef.current = null
+    setTyping(false)
+  }
+
+  const sendMessage = async () => {
+    await submitPrompt(input)
+  }
+
+  const deployVariant = (variant: 'A' | 'B', variantLabel: string) => {
+    void submitPrompt(`Deploy ${variantLabel}`)
   }
 
   const handleKey = (e: React.KeyboardEvent) => {
@@ -1080,18 +1454,24 @@ export default function ChatWorkspace({
     ? [
         'Generate positioning gap map',
         'Generate competitor language map',
+        BATTLE_CARD_DEMO_LABEL,
         'Generate audience pain map',
         'Generate channel attention map',
       ]
     : [
         'Scan competitor messaging',
         'Generate LinkedIn post',
+        BATTLE_CARD_DEMO_LABEL,
         'Run A/B on last variant',
         'Show feedback signals',
       ]
 
   const showEmptyWorkspace = messages.length === 0 && !typing
   const handleQuickPrompt = (prompt: string) => {
+    if (prompt === BATTLE_CARD_DEMO_LABEL) {
+      void submitPrompt(BATTLE_CARD_DEMO_PROMPT)
+      return
+    }
     setInput(prompt)
   }
 
@@ -1166,6 +1546,7 @@ export default function ChatWorkspace({
               onSelectGap={handleGapSelect}
               contentChannelId={contentChannelId}
               onMoveContent={handleMoveContent}
+              onDeployVariant={deployVariant}
               isStreaming={
                 typing &&
                 index === messages.length - 1 &&
@@ -1196,6 +1577,10 @@ export default function ChatWorkspace({
                 onClick={() => {
                   if (action === 'Generate LinkedIn post') {
                     handleGenerateLinkedInPost()
+                    return
+                  }
+                  if (action === BATTLE_CARD_DEMO_LABEL) {
+                    void submitPrompt(BATTLE_CARD_DEMO_PROMPT)
                     return
                   }
                   setInput(action)
@@ -1265,22 +1650,27 @@ export default function ChatWorkspace({
               }}
             />
             <button
-              onClick={sendMessage}
+              onClick={typing ? stopStreaming : sendMessage}
               style={{
                 width: 32,
                 height: 32,
                 borderRadius: 6,
                 border: 'none',
-                background: input.trim() ? 'var(--signal)' : 'var(--bg-elevated)',
+                background: typing ? 'var(--text-muted)' : input.trim() ? 'var(--signal)' : 'var(--bg-elevated)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                cursor: input.trim() ? 'pointer' : 'default',
+                cursor: typing || input.trim() ? 'pointer' : 'default',
                 flexShrink: 0,
                 transition: 'all 0.2s',
               }}
+              title={typing ? 'Stop' : 'Send'}
             >
-              <Send size={14} color={input.trim() ? '#ffffff' : 'var(--text-muted)'} strokeWidth={2} />
+              {typing ? (
+                <Square size={13} color="#ffffff" strokeWidth={2} />
+              ) : (
+                <Send size={14} color={input.trim() ? '#ffffff' : 'var(--text-muted)'} strokeWidth={2} />
+              )}
             </button>
           </div>
 
