@@ -25,6 +25,7 @@ const navItems: NavItem[] = [
 interface SidebarProps {
   activeTab: SidebarTab
   onNavigate: (tab: SidebarTab) => void
+  onNewChat: () => void
   historyItems: HistoryItem[]
 }
 
@@ -35,7 +36,7 @@ const stageColor = {
   feedback: '#777777',
 }
 
-export default function Sidebar({ activeTab, onNavigate, historyItems }: SidebarProps) {
+export default function Sidebar({ activeTab, onNavigate, onNewChat, historyItems }: SidebarProps) {
   const [expanded, setExpanded] = useState(false)
   const [navOpen, setNavOpen] = useState(true)
   const [recentOpen, setRecentOpen] = useState(true)
@@ -89,6 +90,9 @@ export default function Sidebar({ activeTab, onNavigate, historyItems }: Sidebar
           ].map(({ icon: Icon, label }) => (
             <button
               key={label}
+              onClick={() => {
+                if (label === 'New chat') onNewChat()
+              }}
               style={{
                 height: 34,
                 borderRadius: 8,

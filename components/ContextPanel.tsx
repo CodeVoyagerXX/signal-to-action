@@ -1,6 +1,6 @@
 'use client'
 
-import { BarChart2, BookOpen, FileText, GitBranch, Globe, History, MessageSquareText, Sparkles, Users, type LucideIcon } from 'lucide-react'
+import { BarChart2, BookOpen, FileText, GitBranch, Globe, History, MessageSquareText, Sparkles, Users, X, type LucideIcon } from 'lucide-react'
 import { HISTORY_RESEARCH_SOURCES } from '@/lib/historyResearch'
 
 export type SidebarTab = 'intelligence' | 'content' | 'outreach' | 'signals' | 'ab' | 'history'
@@ -131,9 +131,10 @@ interface ContextPanelProps {
   activeTab: SidebarTab
   selectedHistorySourceId: string
   onHistorySourceSelect: (sourceId: string) => void
+  onClose: () => void
 }
 
-export default function ContextPanel({ activeTab, selectedHistorySourceId, onHistorySourceSelect }: ContextPanelProps) {
+export default function ContextPanel({ activeTab, selectedHistorySourceId, onHistorySourceSelect, onClose }: ContextPanelProps) {
   const context = contextMap[activeTab]
   const isContent = activeTab === 'content'
   const isIntelligence = activeTab === 'intelligence'
@@ -159,12 +160,38 @@ export default function ContextPanel({ activeTab, selectedHistorySourceId, onHis
       }}
     >
       <div style={{ padding: '16px 16px 12px', borderBottom: '1px solid var(--border)' }}>
-        <p style={{ fontSize: 10, fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 6 }}>
-          {context.eyebrow}
-        </p>
-        <p style={{ fontSize: 18, fontFamily: 'var(--font-display)', color: 'var(--text-primary)', marginBottom: 10 }}>
-          {context.title}
-        </p>
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, justifyContent: 'space-between', marginBottom: 10 }}>
+          <div>
+            <p style={{ fontSize: 10, fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 6 }}>
+              {context.eyebrow}
+            </p>
+            <p style={{ fontSize: 18, fontFamily: 'var(--font-display)', color: 'var(--text-primary)' }}>
+              {context.title}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Close right sidebar"
+            onClick={onClose}
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: 8,
+              border: '1px solid var(--border)',
+              background: 'var(--bg-card)',
+              color: 'var(--text-muted)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+            onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = 'var(--bg-elevated)' }}
+            onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = 'var(--bg-card)' }}
+          >
+            <X size={14} />
+          </button>
+        </div>
         <div
           style={{
             display: 'flex',

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
-import { Send, Zap, Globe, FileText, BarChart2, GitBranch } from 'lucide-react'
+import { Send, Zap, Plus, Mic, Sparkles, FileText, Search, GitBranch, BarChart2 } from 'lucide-react'
 import StageBadge, { Stage } from './StageBadge'
 import ABCard from './ABCard'
 import ClarifyCard from './ClarifyCard'
@@ -10,8 +10,10 @@ import GapMapCard from './GapMapCard'
 import ReachMapCard from './ReachMapCard'
 import LinkedInPostCard from '@/components/LinkedInPostCard'
 import LiveProspectQueue from './LiveProspectQueue'
+import StreamResponseCard, { extractStreamDisplayText } from './StreamResponseCard'
 import type { SidebarTab } from './ContextPanel'
 import { HISTORY_RESEARCH_QUERY, HISTORY_RESEARCH_SOURCES } from '@/lib/historyResearch'
+import { streamAnalyse, type AnalyseStreamChunk } from '@/lib/api'
 
 type MessageRole = 'user' | 'agent'
 
@@ -88,6 +90,14 @@ interface ProspectQueueMessage extends BaseMessage {
 }
 
 type Message = TextMessage | ABMessage | ClarifyMessage | IntelMessage | GapMapMessage | ReachMapMessage | LinkedInPostMessage | ProspectQueueMessage
+
+const QUICK_PROMPTS = [
+  'Generate posts',
+  'Do market research',
+  'Build outreach sequence',
+  'Run A/B variants',
+  'Analyze feedback signals',
+]
 
 const DEMO_MESSAGES: Message[] = [
   {
@@ -234,18 +244,212 @@ function TypingIndicator() {
   )
 }
 
+function EmptyLandingState({
+  input,
+  onInputChange,
+  onSubmit,
+  onQuickPrompt,
+}: {
+  input: string
+  onInputChange: (value: string) => void
+  onSubmit: () => void
+  onQuickPrompt: (prompt: string) => void
+}) {
+  const landingInputRef = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    const el = landingInputRef.current
+    if (!el) return
+
+    const maxHeight = 170
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 52), maxHeight)}px`
+    el.style.overflowY = el.scrollHeight > maxHeight ? 'auto' : 'hidden'
+  }, [input])
+
+  return (
+    <div
+      style={{
+        minHeight: '100%',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '24px 24px 32px',
+        background: 'var(--bg-primary)',
+      }}
+    >
+      <div style={{ width: 'min(780px, 100%)', fontFamily: 'var(--font-sans)' }}>
+        <div style={{ marginBottom: 28 }}>
+          <p style={{ fontSize: 18, color: 'var(--text-secondary)', marginBottom: 4, letterSpacing: '-0.02em' }}>
+            Hi Chavi
+          </p>
+          <h1
+            style={{
+              fontSize: 'clamp(34px, 5vw, 56px)',
+              lineHeight: 1.02,
+              letterSpacing: '-0.05em',
+              color: 'var(--text-primary)',
+              fontWeight: 500,
+              margin: 0,
+              fontFamily: 'var(--font-display)',
+            }}
+          >
+            Where should we start?
+          </h1>
+        </div>
+
+        <div
+          style={{
+            borderRadius: 32,
+            background: 'var(--bg-card)',
+            border: '1px solid var(--border)',
+            boxShadow: '0 24px 80px rgba(0, 0, 0, 0.08)',
+            padding: '18px 20px 16px',
+            marginBottom: 24,
+          }}
+        >
+          <textarea
+            ref={landingInputRef}
+            value={input}
+            onChange={e => onInputChange(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                onSubmit()
+              }
+            }}
+            placeholder="Ask Veracity"
+            rows={1}
+            style={{
+              width: '100%',
+              minHeight: 52,
+              maxHeight: 170,
+              resize: 'none',
+              overflowY: 'hidden',
+              border: 'none',
+              background: 'transparent',
+              color: 'var(--text-primary)',
+              fontSize: 16,
+              lineHeight: 1.5,
+              fontFamily: 'var(--font-sans)',
+              caretColor: 'var(--text-primary)',
+            }}
+          />
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              marginTop: 18,
+              color: '#d9d9d9',
+            }}
+          >
+            <button
+              type="button"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 10,
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--text-secondary)',
+                cursor: 'pointer',
+                fontSize: 14,
+                fontFamily: 'var(--font-sans)',
+              }}
+            >
+              <Plus size={18} strokeWidth={2} />
+            </button>
+
+              <button
+                type="button"
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: 999,
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'var(--text-secondary)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                }}
+                onClick={onSubmit}
+              >
+                <Mic size={16} strokeWidth={2} />
+              </button>
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            gap: 10,
+            flexWrap: 'wrap',
+          }}
+        >
+          {QUICK_PROMPTS.map(prompt => {
+            const Icon =
+              prompt === 'Generate posts'
+                ? FileText
+                : prompt === 'Do market research'
+                  ? Search
+                  : prompt === 'Build outreach sequence'
+                    ? Sparkles
+                    : prompt === 'Run A/B variants'
+                      ? GitBranch
+                      : prompt === 'Analyze feedback signals'
+                        ? BarChart2
+                        : Sparkles
+
+            return (
+              <button
+                key={prompt}
+                type="button"
+                onClick={() => onQuickPrompt(prompt)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  borderRadius: 999,
+                    border: '1px solid var(--border)',
+                    background: 'var(--bg-card)',
+                    color: 'var(--text-secondary)',
+                  padding: '13px 18px',
+                  cursor: 'pointer',
+                  fontSize: 16,
+                  lineHeight: 1,
+                    boxShadow: '0 8px 30px rgba(0, 0, 0, 0.06)',
+                }}
+              >
+                <Icon size={16} strokeWidth={2} />
+                <span>{prompt}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function MessageBubble({
   msg,
   selectedGapId,
   onSelectGap,
   contentChannelId,
   onMoveContent,
+  isStreaming,
 }: {
   msg: Message
   selectedGapId: string | null
   onSelectGap: (gap: GapZone) => void
   contentChannelId: string
   onMoveContent: (fromChannelId: string, toChannelId: string) => void
+  isStreaming: boolean
 }) {
   const isUser = msg.role === 'user'
 
@@ -302,9 +506,7 @@ function MessageBubble({
 
         {/* Content */}
         {msg.type === 'text' && (
-          <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.7 }}>
-            {msg.content}
-          </p>
+          <StreamResponseCard text={msg.content} isStreaming={isStreaming} />
         )}
 
         {msg.type === 'intel' && (
@@ -401,6 +603,7 @@ function MessageBubble({
 interface ChatWorkspaceProps {
   activeTab: SidebarTab
   workspaceSessionId: number
+  showNewChatLanding: boolean
   selectedHistorySourceId: string
   onHistorySourceSelect: (sourceId: string) => void
 }
@@ -542,169 +745,131 @@ function EmptyWorkspaceState({
   selectedHistorySourceId: string
   onHistorySourceSelect: (sourceId: string) => void
 }) {
+  const tabWorkspaceStyle: React.CSSProperties = {
+    width: '100%',
+    minHeight: '100%',
+    padding: '24px 24px 32px',
+    boxSizing: 'border-box',
+  }
+
   if (activeTab === 'intelligence') {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div style={{ padding: '14px 16px', border: '1px solid var(--border-bright)', borderRadius: 12, background: 'var(--bg-card)' }}>
-          <p style={{ fontSize: 11, fontFamily: 'var(--font-mono)', color: 'var(--signal)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 8 }}>
-            New Intelligence Tab
-          </p>
-          <p style={{ fontSize: 14, color: 'var(--text-primary)', fontWeight: 600, marginBottom: 6 }}>
-            Blank workspace opened from the sidebar.
-          </p>
-          <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-            This canvas starts empty so the selected map can stand on its own. Use the gap map below to explore positioning and spin up outreach from the chosen segment.
-          </p>
+      <div style={tabWorkspaceStyle}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <IntelCard
+            title="AI SDR Market: Significant Personalisation Gap Identified"
+            summary="The AI SDR market is converging on volume-first messaging. The opening here is authenticity at scale: personalised outreach grounded in real buyer signals, not spray-and-pray automation."
+            signals={[
+              { label: 'Competitor gap', sentiment: 'positive', detail: 'Apollo, Outreach, and Clay all lead with volume metrics. Zero messaging around reply quality or conversation depth.' },
+              { label: 'Audience signal', sentiment: 'positive', detail: 'r/sales and LinkedIn: "AI SDRs feel robotic" - buyers want human-feeling outreach.' },
+              { label: 'Pricing pressure', sentiment: 'negative', detail: 'Race-to-bottom on per-seat pricing is emerging. Avoid competing here.' },
+            ]}
+            sources={34}
+          />
+
+          <GapMapCard
+            title="AI SDR Positioning Gap Map"
+            xLabel="Price (low -> high)"
+            yLabel="Automation Level (low -> high)"
+            competitors={[
+              { name: 'Apollo', x: 58, y: 74 },
+              { name: 'Outreach', x: 81, y: 78 },
+              { name: 'Clay', x: 69, y: 64 },
+              { name: 'Lemlist', x: 46, y: 52 },
+            ]}
+            gaps={[
+              { id: 'high-auto-low-price', label: 'Gap A\nHigh Auto / Low Price', x: 20, y: 82, description: 'high-automation / low-price' },
+              { id: 'mid-auto-mid-price', label: 'Gap B\nMid Auto / Mid Price', x: 38, y: 55, description: 'balanced automation / mid-price' },
+            ]}
+            selectedGapId={selectedGapId}
+            onSelectGap={onSelectGap}
+          />
         </div>
-
-        <IntelCard
-          title="AI SDR Market: Significant Personalisation Gap Identified"
-          summary="The AI SDR market is converging on volume-first messaging. The opening here is authenticity at scale: personalised outreach grounded in real buyer signals, not spray-and-pray automation."
-          signals={[
-            { label: 'Competitor gap', sentiment: 'positive', detail: 'Apollo, Outreach, and Clay all lead with volume metrics. Zero messaging around reply quality or conversation depth.' },
-            { label: 'Audience signal', sentiment: 'positive', detail: 'r/sales and LinkedIn: "AI SDRs feel robotic" - buyers want human-feeling outreach.' },
-            { label: 'Pricing pressure', sentiment: 'negative', detail: 'Race-to-bottom on per-seat pricing is emerging. Avoid competing here.' },
-          ]}
-          sources={34}
-        />
-
-        <GapMapCard
-          title="AI SDR Positioning Gap Map"
-          xLabel="Price (low -> high)"
-          yLabel="Automation Level (low -> high)"
-          competitors={[
-            { name: 'Apollo', x: 58, y: 74 },
-            { name: 'Outreach', x: 81, y: 78 },
-            { name: 'Clay', x: 69, y: 64 },
-            { name: 'Lemlist', x: 46, y: 52 },
-          ]}
-          gaps={[
-            { id: 'high-auto-low-price', label: 'Gap A\nHigh Auto / Low Price', x: 20, y: 82, description: 'high-automation / low-price' },
-            { id: 'mid-auto-mid-price', label: 'Gap B\nMid Auto / Mid Price', x: 38, y: 55, description: 'balanced automation / mid-price' },
-          ]}
-          selectedGapId={selectedGapId}
-          onSelectGap={onSelectGap}
-        />
       </div>
     )
   }
 
   if (activeTab === 'outreach') {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div style={{ padding: '14px 16px', border: '1px solid var(--border-bright)', borderRadius: 12, background: 'var(--bg-card)' }}>
-          <p style={{ fontSize: 11, fontFamily: 'var(--font-mono)', color: 'var(--signal)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 8 }}>
-            New Outreach Tab
-          </p>
-          <p style={{ fontSize: 14, color: 'var(--text-primary)', fontWeight: 600, marginBottom: 6 }}>
-            Fresh outreach workspace, no prior chat history.
-          </p>
-          <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-            This view is ready for a new campaign: deploy a prospect queue, move content between channels, or draft a sequence from scratch.
-          </p>
+      <div style={tabWorkspaceStyle}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <LiveProspectQueue />
         </div>
-
-        <LiveProspectQueue />
       </div>
     )
   }
 
   if (activeTab === 'content') {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div style={{ padding: '14px 16px', border: '1px solid var(--border-bright)', borderRadius: 12, background: 'var(--bg-card)' }}>
-          <p style={{ fontSize: 11, fontFamily: 'var(--font-mono)', color: 'var(--signal)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 8 }}>
-            New Content Tab
-          </p>
-          <p style={{ fontSize: 14, color: 'var(--text-primary)', fontWeight: 600, marginBottom: 6 }}>
-            Blank drafting surface opened from navigation.
-          </p>
-          <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-            Start a new post, refine the hook, or swap in a different image without carrying over the previous conversation.
-          </p>
+      <div style={tabWorkspaceStyle}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <LinkedInPostCard
+            title="LinkedIn Post Draft: Signal-Aware Outreach Wins"
+            initialDescription="Most outreach fails because automation reads like automation. The next edge is signal-aware personalization that feels human, specific, and worth replying to."
+            initialSeed={2}
+          />
         </div>
-
-        <LinkedInPostCard
-          title="LinkedIn Post Draft: Signal-Aware Outreach Wins"
-          initialDescription="Most outreach fails because automation reads like automation. The next edge is signal-aware personalization that feels human, specific, and worth replying to."
-          initialSeed={2}
-        />
       </div>
     )
   }
 
   if (activeTab === 'signals') {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div style={{ padding: '14px 16px', border: '1px solid var(--border-bright)', borderRadius: 12, background: 'var(--bg-card)' }}>
-          <p style={{ fontSize: 11, fontFamily: 'var(--font-mono)', color: 'var(--signal)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 8 }}>
-            New Signals Tab
-          </p>
-          <p style={{ fontSize: 14, color: 'var(--text-primary)', fontWeight: 600, marginBottom: 6 }}>
-            Clean signal view with no transcript clutter.
-          </p>
-          <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-            Use this canvas to reallocate content across channels based on live reply patterns and channel fit.
-          </p>
+      <div style={tabWorkspaceStyle}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <ReachMapCard
+            title="Campaign Attention Map: LinkedIn vs Email vs Twitter"
+            channels={[
+              { id: 'linkedin', label: 'LinkedIn', replyRate: 17, x: 67, y: 58, color: '#111111' },
+              { id: 'email', label: 'Email', replyRate: 3, x: 30, y: 32, color: '#555555' },
+              { id: 'twitter', label: 'Twitter', replyRate: 7, x: 78, y: 24, color: '#777777' },
+            ]}
+            contentChannelId={contentChannelId}
+            onMoveContent={onMoveContent}
+          />
         </div>
-
-        <ReachMapCard
-          title="Campaign Attention Map: LinkedIn vs Email vs Twitter"
-          channels={[
-            { id: 'linkedin', label: 'LinkedIn', replyRate: 17, x: 67, y: 58, color: '#111111' },
-            { id: 'email', label: 'Email', replyRate: 3, x: 30, y: 32, color: '#555555' },
-            { id: 'twitter', label: 'Twitter', replyRate: 7, x: 78, y: 24, color: '#777777' },
-          ]}
-          contentChannelId={contentChannelId}
-          onMoveContent={onMoveContent}
-        />
       </div>
     )
   }
 
   if (activeTab === 'ab') {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div style={{ padding: '14px 16px', border: '1px solid var(--border-bright)', borderRadius: 12, background: 'var(--bg-card)' }}>
-          <p style={{ fontSize: 11, fontFamily: 'var(--font-mono)', color: 'var(--signal)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 8 }}>
-            New A/B Tab
-          </p>
-          <p style={{ fontSize: 14, color: 'var(--text-primary)', fontWeight: 600, marginBottom: 6 }}>
-            Side-by-side comparison opens in a clean tab.
-          </p>
-          <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-            Pick a variant to deploy or use the input below to refine the next test.
-          </p>
+      <div style={tabWorkspaceStyle}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <ABCard
+            variantA={{
+              label: 'Variant A',
+              angle: 'Competitor gap angle',
+              subject: 'Your AI SDR is filling pipeline. Lilian fills conversations.',
+              hook: "Most AI SDRs measure success in meetings booked. Lilian measures it in replies that actually go somewhere - because your VP Sales quota doesn't care about ghost meetings.",
+              cta: "See Lilian's reply rate benchmarks",
+              score: 18,
+            }}
+            variantB={{
+              label: 'Variant B',
+              angle: 'Buyer empathy angle',
+              subject: "You've probably ignored 3 AI SDR emails today.",
+              hook: "So have your prospects. The problem isn't the volume - it's that they all sound the same. Lilian reads the room before she writes the email.",
+              cta: 'Watch Lilian research a prospect live',
+              score: 26,
+            }}
+          />
         </div>
-
-        <ABCard
-          variantA={{
-            label: 'Variant A',
-            angle: 'Competitor gap angle',
-            subject: 'Your AI SDR is filling pipeline. Lilian fills conversations.',
-            hook: "Most AI SDRs measure success in meetings booked. Lilian measures it in replies that actually go somewhere - because your VP Sales quota doesn't care about ghost meetings.",
-            cta: "See Lilian's reply rate benchmarks",
-            score: 18,
-          }}
-          variantB={{
-            label: 'Variant B',
-            angle: 'Buyer empathy angle',
-            subject: "You've probably ignored 3 AI SDR emails today.",
-            hook: "So have your prospects. The problem isn't the volume - it's that they all sound the same. Lilian reads the room before she writes the email.",
-            cta: 'Watch Lilian research a prospect live',
-            score: 26,
-          }}
-        />
       </div>
     )
   }
 
-  return <PerplexityResearchDemo selectedHistorySourceId={selectedHistorySourceId} onHistorySourceSelect={onHistorySourceSelect} />
+  return (
+    <div style={tabWorkspaceStyle}>
+      <PerplexityResearchDemo selectedHistorySourceId={selectedHistorySourceId} onHistorySourceSelect={onHistorySourceSelect} />
+    </div>
+  )
 }
 
 export default function ChatWorkspace({
   activeTab,
   workspaceSessionId,
+  showNewChatLanding,
   selectedHistorySourceId,
   onHistorySourceSelect,
 }: ChatWorkspaceProps) {
@@ -715,6 +880,17 @@ export default function ChatWorkspace({
   const [contentChannelId, setContentChannelId] = useState('email')
   const bottomRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  const resolveStage = (action?: string): Stage | undefined => {
+    if (!action) return undefined
+    const lower = action.toLowerCase()
+    if (lower.includes('research') || lower.includes('scan') || lower.includes('intel')) return 'research'
+    if (lower.includes('ab') || lower.includes('variant')) return 'ab'
+    if (lower.includes('feedback') || lower.includes('signal')) return 'feedback'
+    if (lower.includes('refine')) return 'refined'
+    if (lower.includes('generate') || lower.includes('draft') || lower.includes('write') || lower.includes('create')) return 'generate'
+    return undefined
+  }
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -729,31 +905,106 @@ export default function ChatWorkspace({
   }, [activeTab, workspaceSessionId])
 
   const sendMessage = async () => {
-    if (!input.trim()) return
+    const trimmedInput = input.trim()
+    if (!trimmedInput) return
+
     const userMsg: TextMessage = {
       id: Date.now().toString(),
       role: 'user',
       type: 'text',
-      content: input,
+      content: trimmedInput,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     }
     setMessages(prev => [...prev, userMsg])
     setInput('')
     setTyping(true)
 
-    // Simulate agent response
-    await new Promise(r => setTimeout(r, 1800))
-    setTyping(false)
+    const streamMessageId = `${Date.now()}-stream`
+    let hasStreamedText = false
+    let streamDone = false
 
-    const agentMsg: TextMessage = {
-      id: (Date.now() + 1).toString(),
-      role: 'agent',
-      type: 'text',
-      stage: 'research',
-      content: 'Analysing your input and scanning live signals... I\'ll surface the most relevant intelligence for your campaign in a moment.',
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    const getDisplayText = (chunk: AnalyseStreamChunk): string => {
+      if (typeof chunk.text !== 'string') return ''
+      return extractStreamDisplayText(chunk.text)
     }
-    setMessages(prev => [...prev, agentMsg])
+
+    const upsertStreamMessage = (chunk: AnalyseStreamChunk) => {
+      const chunkText = getDisplayText(chunk)
+      if (!chunkText) return
+
+      const stage = resolveStage(chunk.action)
+      const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
+      setMessages(prev => {
+        const index = prev.findIndex(msg => msg.id === streamMessageId)
+        if (index === -1) {
+          hasStreamedText = true
+          return [
+            ...prev,
+            {
+              id: streamMessageId,
+              role: 'agent',
+              type: 'text',
+              stage,
+              content: chunkText,
+              timestamp,
+            },
+          ]
+        }
+
+        const next = [...prev]
+        const existing = next[index] as TextMessage
+        next[index] = {
+          ...existing,
+          content: chunkText,
+          stage: stage ?? existing.stage,
+          timestamp,
+        }
+        return next
+      })
+    }
+
+    try {
+      await streamAnalyse(
+        {
+          query: trimmedInput,
+          session_id: `workspace-${workspaceSessionId}-${activeTab}`,
+          use_mock: false,
+        },
+        {
+          onChunk: chunk => {
+            if (chunk.error) {
+              throw new Error(chunk.detail || chunk.error)
+            }
+
+            if (chunk.done) {
+              streamDone = true
+              return
+            }
+
+            upsertStreamMessage(chunk)
+          },
+        }
+      )
+
+      // Do not add noisy fallback messages for valid non-text/done-only stream completions.
+      if (!hasStreamedText && !streamDone) return
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to connect to analysis stream.'
+      setMessages(prev => [
+        ...prev,
+        {
+          id: `${Date.now()}-stream-error`,
+          role: 'agent',
+          type: 'text',
+          stage: 'feedback',
+          content: `Connection error: ${message}`,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
+      ])
+    } finally {
+      setTyping(false)
+    }
   }
 
   const handleKey = (e: React.KeyboardEvent) => {
@@ -840,6 +1091,9 @@ export default function ChatWorkspace({
       ]
 
   const showEmptyWorkspace = messages.length === 0 && !typing
+  const handleQuickPrompt = (prompt: string) => {
+    setInput(prompt)
+  }
 
   return (
     <div
@@ -881,21 +1135,30 @@ export default function ChatWorkspace({
         style={{
           flex: 1,
           overflowY: 'auto',
-          padding: '24px 24px 8px',
+          padding: showEmptyWorkspace ? '0' : '24px 24px 8px',
         }}
       >
         {showEmptyWorkspace ? (
-          <EmptyWorkspaceState
-            activeTab={activeTab}
-            selectedGapId={selectedGapId}
-            onSelectGap={handleGapSelect}
-            contentChannelId={contentChannelId}
-            onMoveContent={handleMoveContent}
-            selectedHistorySourceId={selectedHistorySourceId}
-            onHistorySourceSelect={onHistorySourceSelect}
-          />
+          showNewChatLanding ? (
+            <EmptyLandingState
+              input={input}
+              onInputChange={setInput}
+              onSubmit={sendMessage}
+              onQuickPrompt={handleQuickPrompt}
+            />
+          ) : (
+            <EmptyWorkspaceState
+              activeTab={activeTab}
+              selectedGapId={selectedGapId}
+              onSelectGap={handleGapSelect}
+              contentChannelId={contentChannelId}
+              onMoveContent={handleMoveContent}
+              selectedHistorySourceId={selectedHistorySourceId}
+              onHistorySourceSelect={onHistorySourceSelect}
+            />
+          )
         ) : (
-          messages.map(msg => (
+          messages.map((msg, index) => (
             <MessageBubble
               key={msg.id}
               msg={msg}
@@ -903,6 +1166,12 @@ export default function ChatWorkspace({
               onSelectGap={handleGapSelect}
               contentChannelId={contentChannelId}
               onMoveContent={handleMoveContent}
+              isStreaming={
+                typing &&
+                index === messages.length - 1 &&
+                msg.role === 'agent' &&
+                msg.type === 'text'
+              }
             />
           ))
         )}
@@ -911,111 +1180,116 @@ export default function ChatWorkspace({
       </div>
 
       {/* Input */}
-      <div
-        style={{
-          padding: '12px 20px 16px',
-          borderTop: '1px solid var(--border)',
-          background: 'var(--bg-secondary)',
-          flexShrink: 0,
-        }}
-      >
-        {/* Quick actions */}
-        <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
-          {quickActions.map(action => (
-            <button
-              key={action}
-              onClick={() => {
-                if (action === 'Generate LinkedIn post') {
-                  handleGenerateLinkedInPost()
-                  return
-                }
-                setInput(action)
-              }}
-              style={{
-                padding: '4px 10px',
-                borderRadius: 4,
-                border: '1px solid var(--border-bright)',
-                background: 'var(--bg-elevated)',
-                color: 'var(--text-muted)',
-                fontSize: 11,
-                cursor: 'pointer',
-                fontFamily: 'var(--font-sans)',
-                transition: 'all 0.15s',
-                whiteSpace: 'nowrap',
-              }}
-              onMouseEnter={e => {
-                (e.currentTarget as HTMLButtonElement).style.color = 'var(--text-secondary)'
-                ;(e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--signal-dim)'
-              }}
-              onMouseLeave={e => {
-                (e.currentTarget as HTMLButtonElement).style.color = 'var(--text-muted)'
-                ;(e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--border-bright)'
-              }}
-            >
-              {action}
-            </button>
-          ))}
-        </div>
-
-        {/* Text input */}
+      {!showEmptyWorkspace && (
         <div
           style={{
-            display: 'flex',
-            gap: 10,
-            alignItems: 'flex-end',
-            padding: '10px 12px',
-            borderRadius: 10,
-            border: '1px solid var(--border-bright)',
-            background: 'var(--bg-card)',
-            transition: 'border-color 0.2s',
+            padding: '12px 20px 16px',
+            borderTop: '1px solid var(--border)',
+            background: 'var(--bg-secondary)',
+            flexShrink: 0,
           }}
-          onFocusCapture={e => { (e.currentTarget as HTMLDivElement).style.borderColor = 'var(--signal-dim)' }}
-          onBlurCapture={e => { (e.currentTarget as HTMLDivElement).style.borderColor = 'var(--border-bright)' }}
         >
-          <textarea
-            ref={textareaRef}
-            value={input}
-            onChange={e => setInput(e.target.value)}
-            onKeyDown={handleKey}
-            placeholder="Describe what you need — research a market, write outreach, compare variants, or close the loop..."
-            rows={1}
-            style={{
-              flex: 1,
-              resize: 'none',
-              border: 'none',
-              background: 'transparent',
-              fontSize: 13,
-              color: 'var(--text-primary)',
-              lineHeight: 1.6,
-              fontFamily: 'var(--font-sans)',
-              maxHeight: 120,
-              overflow: 'auto',
-            }}
-          />
-          <button
-            onClick={sendMessage}
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: 6,
-              border: 'none',
-              background: input.trim() ? 'var(--signal)' : 'var(--bg-elevated)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: input.trim() ? 'pointer' : 'default',
-              flexShrink: 0,
-              transition: 'all 0.2s',
-            }}
-          >
-            <Send size={14} color={input.trim() ? '#ffffff' : 'var(--text-muted)'} strokeWidth={2} />
-          </button>
-        </div>
+          <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
+            {quickActions.map(action => (
+              <button
+                key={action}
+                onClick={() => {
+                  if (action === 'Generate LinkedIn post') {
+                    handleGenerateLinkedInPost()
+                    return
+                  }
+                  setInput(action)
+                }}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: 4,
+                  border: '1px solid var(--border-bright)',
+                  background: 'var(--bg-elevated)',
+                  color: 'var(--text-muted)',
+                  fontSize: 11,
+                  cursor: 'pointer',
+                  fontFamily: 'var(--font-sans)',
+                  transition: 'all 0.15s',
+                  whiteSpace: 'nowrap',
+                }}
+                onMouseEnter={e => {
+                  (e.currentTarget as HTMLButtonElement).style.color = 'var(--text-secondary)'
+                  ;(e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--signal-dim)'
+                }}
+                onMouseLeave={e => {
+                  (e.currentTarget as HTMLButtonElement).style.color = 'var(--text-muted)'
+                  ;(e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--border-bright)'
+                }}
+              >
+                {action}
+              </button>
+            ))}
+          </div>
 
-        <p style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 8, textAlign: 'center', fontFamily: 'var(--font-mono)' }}>
-          Veracity · vectoragents.ai · Signal-to-Action Agent
-        </p>
-      </div>
+          {/* Text input */}
+          <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              gap: 10,
+              alignItems: 'flex-end',
+              padding: '10px 12px',
+              borderRadius: 10,
+              border: '1px solid var(--border-bright)',
+              background: 'var(--bg-card)',
+              transition: 'border-color 0.2s',
+            }}
+            onFocusCapture={e => { (e.currentTarget as HTMLDivElement).style.borderColor = 'var(--signal-dim)' }}
+            onBlurCapture={e => { (e.currentTarget as HTMLDivElement).style.borderColor = 'var(--border-bright)' }}
+          >
+            <textarea
+              ref={textareaRef}
+              value={input}
+              onChange={e => setInput(e.target.value)}
+              onKeyDown={handleKey}
+              placeholder="Describe what you need — research a market, write outreach, compare variants, or close the loop..."
+              rows={1}
+              style={{
+                flex: 1,
+                resize: 'none',
+                border: 'none',
+                background: 'transparent',
+                fontSize: 13,
+                color: 'var(--text-primary)',
+                lineHeight: 1.6,
+                fontFamily: 'var(--font-sans)',
+                maxHeight: 120,
+                overflow: 'auto',
+              }}
+            />
+            <button
+              onClick={sendMessage}
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 6,
+                border: 'none',
+                background: input.trim() ? 'var(--signal)' : 'var(--bg-elevated)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: input.trim() ? 'pointer' : 'default',
+                flexShrink: 0,
+                transition: 'all 0.2s',
+              }}
+            >
+              <Send size={14} color={input.trim() ? '#ffffff' : 'var(--text-muted)'} strokeWidth={2} />
+            </button>
+          </div>
+
+          <p style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 8, textAlign: 'center', fontFamily: 'var(--font-mono)' }}>
+            Veracity · vectoragents.ai · Signal-to-Action Agent
+          </p>
+        </div>
+      )}
+
     </div>
   )
 }
