@@ -13,6 +13,7 @@ import LinkedInPostCard from '@/components/LinkedInPostCard'
 import LiveProspectQueue from './LiveProspectQueue'
 import StreamResponseCard, { extractStreamDisplayText } from './StreamResponseCard'
 import { ThinkingBlock } from './ThinkingBlock'
+import { TypingText } from './TypingText'
 import type { SidebarTab } from './ContextPanel'
 import { HISTORY_RESEARCH_QUERY, HISTORY_RESEARCH_SOURCES } from '@/lib/historyResearch'
 import { streamAnalyse, type AnalyseStreamChunk } from '@/lib/api'
@@ -110,6 +111,7 @@ interface LinkedInPostMessage extends BaseMessage {
   title: string
   description: string
   imageSeed: number
+  generatedPosts?: LinkedInGeneratedPost[]
 }
 
 interface ProspectQueueMessage extends BaseMessage {
@@ -140,6 +142,20 @@ type BattleCardAsset = {
   them_points?: string[]
   gap_statement?: string
   key_differentiator?: string
+}
+
+type LinkedInGeneratedPost = {
+  id?: string
+  angle?: string
+  hook?: string
+  body?: string
+  cta?: string
+  hashtags?: string[]
+  image_url?: string
+}
+
+type LinkedInPostsAsset = {
+  posts?: LinkedInGeneratedPost[]
 }
 
 const QUICK_PROMPTS = [
@@ -578,14 +594,17 @@ function MessageBubble({
 
         {msg.type === 'intel' && (
           <>
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.7, marginBottom: 6 }}>
-              {msg.intro}
-            </p>
+            <TypingText
+              text={msg.intro}
+              isStreaming={isStreaming}
+              style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.7, marginBottom: 6 }}
+            />
             <IntelCard
               title={msg.title}
               summary={msg.summary}
               signals={msg.signals}
               sources={msg.sources}
+              isStreaming={isStreaming}
             />
           </>
         )}
@@ -593,12 +612,13 @@ function MessageBubble({
         {msg.type === 'ab' && (
           <>
             <div style={{ marginBottom: 8 }}>
-              <StreamResponseCard text={msg.intro} isStreaming={false} />
+              <StreamResponseCard text={msg.intro} isStreaming={isStreaming} />
             </div>
             <ABCard
               variantA={msg.variantA}
               variantB={msg.variantB}
               onDeploy={variant => onDeployVariant(variant, variant === 'A' ? msg.variantA.label : msg.variantB.label)}
+              isStreaming={isStreaming}
             />
           </>
         )}
@@ -606,7 +626,7 @@ function MessageBubble({
         {msg.type === 'battlecard' && (
           <>
             <div style={{ marginBottom: 8 }}>
-              <StreamResponseCard text={msg.intro} isStreaming={false} />
+              <StreamResponseCard text={msg.intro} isStreaming={isStreaming} />
             </div>
             <BattleCard
               usLabel={msg.usLabel}
@@ -616,15 +636,18 @@ function MessageBubble({
               gapStatement={msg.gapStatement}
               keyDifferentiator={msg.keyDifferentiator}
               signalReference={msg.signalReference}
+              isStreaming={isStreaming}
             />
           </>
         )}
 
         {msg.type === 'gapmap' && (
           <>
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.7, marginBottom: 6 }}>
-              {msg.intro}
-            </p>
+            <TypingText
+              text={msg.intro}
+              isStreaming={isStreaming}
+              style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.7, marginBottom: 6 }}
+            />
             <GapMapCard
               title={msg.title}
               xLabel={msg.xLabel}
@@ -633,33 +656,39 @@ function MessageBubble({
               gaps={msg.gaps}
               selectedGapId={selectedGapId}
               onSelectGap={onSelectGap}
+              isStreaming={isStreaming}
             />
           </>
         )}
 
         {msg.type === 'reachmap' && (
           <>
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.7, marginBottom: 6 }}>
-              {msg.intro}
-            </p>
+            <TypingText
+              text={msg.intro}
+              isStreaming={isStreaming}
+              style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.7, marginBottom: 6 }}
+            />
             <ReachMapCard
               title={msg.title}
               channels={msg.channels}
               contentChannelId={contentChannelId}
               onMoveContent={onMoveContent}
+              isStreaming={isStreaming}
             />
           </>
         )}
 
         {msg.type === 'linkedinpost' && (
           <>
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.7, marginBottom: 6 }}>
-              {msg.intro}
-            </p>
+            <div style={{ marginBottom: 8 }}>
+              <StreamResponseCard text={msg.intro} isStreaming={isStreaming} />
+            </div>
             <LinkedInPostCard
               title={msg.title}
               initialDescription={msg.description}
               initialSeed={msg.imageSeed}
+              isStreaming={isStreaming}
+              generatedPosts={msg.generatedPosts}
             />
           </>
         )}
@@ -673,9 +702,11 @@ function MessageBubble({
 
         {msg.type === 'prospectqueue' && (
           <>
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.7, marginBottom: 6 }}>
-              {msg.intro}
-            </p>
+            <TypingText
+              text={msg.intro}
+              isStreaming={isStreaming}
+              style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.7, marginBottom: 6 }}
+            />
             <LiveProspectQueue />
           </>
         )}
@@ -691,9 +722,17 @@ function MessageBubble({
 interface ChatWorkspaceProps {
   activeTab: SidebarTab
   workspaceSessionId: number
+  sessionThreadId: string
   showNewChatLanding: boolean
   selectedHistorySourceId: string
   onHistorySourceSelect: (sourceId: string) => void
+  onSessionActivity?: (activity: {
+    threadId: string
+    title: string
+    subtitle: string
+    stage: 'research' | 'generate' | 'ab' | 'feedback'
+    timestamp: string
+  }) => void
 }
 
 function PerplexityResearchDemo({
@@ -957,9 +996,11 @@ function EmptyWorkspaceState({
 export default function ChatWorkspace({
   activeTab,
   workspaceSessionId,
+  sessionThreadId,
   showNewChatLanding,
   selectedHistorySourceId,
   onHistorySourceSelect,
+  onSessionActivity,
 }: ChatWorkspaceProps) {
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
@@ -969,6 +1010,9 @@ export default function ChatWorkspace({
   const bottomRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const streamAbortRef = useRef<AbortController | null>(null)
+  const hydratedSessionRef = useRef<string>('')
+
+  const storageKey = `veracity-chat-session:${sessionThreadId}`
 
   const resolveStage = (action?: string): Stage | undefined => {
     if (!action) return undefined
@@ -1088,6 +1132,52 @@ export default function ChatWorkspace({
 
     return false
   }
+
+  const isLinkedInPostResponseChunk = (chunk: AnalyseStreamChunk): boolean => {
+    const action = (chunk.action || '').toLowerCase()
+    const node = (chunk.node || '').toLowerCase()
+    const asset = chunk.asset as Record<string, unknown> | undefined
+
+    if (asset?.linkedin_posts) return true
+    if (action.includes('generate_linkedin_post') || action.includes('linkedin_post') || action.includes('linkedin_posts')) return true
+    if (node.includes('generate_linkedin_post') || node.includes('linkedin_post') || node.includes('linkedin_posts')) return true
+
+    return false
+  }
+
+  const buildLinkedInPostMessage = (chunk: AnalyseStreamChunk, streamMessageId: string): LinkedInPostMessage | null => {
+    if (!isLinkedInPostResponseChunk(chunk)) return null
+
+    const asset = chunk.asset as Record<string, unknown> | undefined
+    const linkedinAsset = asset?.linkedin_posts as LinkedInPostsAsset | undefined
+    const posts = (linkedinAsset?.posts || []).filter(
+      post => Boolean(post) && Boolean((post.hook || '').trim() || (post.body || '').trim())
+    )
+
+    if (posts.length === 0) return null
+
+    const firstPost = posts[0]
+    const firstDescription = [firstPost.hook, firstPost.body, firstPost.cta]
+      .filter(Boolean)
+      .join('\n\n')
+      .trim()
+
+    const introText = extractStreamDisplayText(stripDraftedPayloadFromText(chunk.text || ''))
+    const title = firstPost.angle?.trim() || 'LinkedIn Post Draft'
+
+    return {
+      id: streamMessageId,
+      role: 'agent',
+      type: 'linkedinpost',
+      stage: resolveStage(chunk.action) ?? 'generate',
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      intro: introText || `Generated ${posts.length} LinkedIn post${posts.length === 1 ? '' : 's'} from the current research signal.`,
+      title,
+      description: firstDescription || 'LinkedIn draft generated from research signals.',
+      imageSeed: 2,
+      generatedPosts: posts,
+    }
+  }
   const isValidVariant = (variant: EmailSequenceVariant): boolean => {
     // Check if variant has meaningful data
     const hasAngle = Boolean(variant.angle || variant.hypothesis)
@@ -1181,6 +1271,14 @@ export default function ChatWorkspace({
     const trimmedInput = prompt.trim()
     if (!trimmedInput || typing) return
 
+    onSessionActivity?.({
+      threadId: sessionThreadId,
+      title: trimmedInput.slice(0, 64),
+      subtitle: 'Conversation active',
+      stage: 'research',
+      timestamp: new Date().toLocaleString(),
+    })
+
     const userMsg: TextMessage = {
       id: Date.now().toString(),
       role: 'user',
@@ -1229,6 +1327,20 @@ export default function ChatWorkspace({
 
           const next = [...prev]
           next[index] = emailSequenceMessage
+          return next
+        })
+        hasStreamedText = true
+        return
+      }
+
+      const linkedInPostMessage = buildLinkedInPostMessage(chunk, streamMessageId)
+      if (linkedInPostMessage) {
+        setMessages(prev => {
+          const index = prev.findIndex(msg => msg.id === streamMessageId)
+          if (index === -1) return [...prev, linkedInPostMessage]
+
+          const next = [...prev]
+          next[index] = linkedInPostMessage
           return next
         })
         hasStreamedText = true
@@ -1302,7 +1414,7 @@ export default function ChatWorkspace({
       await streamAnalyse(
         {
           query: trimmedInput,
-          session_id: `workspace-${workspaceSessionId}-${activeTab}`,
+          session_id: sessionThreadId,
           use_mock: false,
         },
         {
@@ -1351,14 +1463,49 @@ export default function ChatWorkspace({
   }, [messages, typing])
 
   useEffect(() => {
-    setMessages([])
-    setInput('')
+    if (typeof window === 'undefined') return
+    if (!sessionThreadId) return
+    if (hydratedSessionRef.current !== sessionThreadId) return
+
+    if (messages.length === 0) return
+
+    const payload = {
+      messages,
+      savedAt: Date.now(),
+    }
+    window.localStorage.setItem(storageKey, JSON.stringify(payload))
+  }, [messages, sessionThreadId, storageKey])
+
+  useEffect(() => {
     streamAbortRef.current?.abort()
     streamAbortRef.current = null
     setTyping(false)
     setSelectedGapId(null)
     setContentChannelId('email')
-  }, [activeTab, workspaceSessionId])
+    setInput('')
+
+    if (typeof window === 'undefined') {
+      setMessages([])
+      hydratedSessionRef.current = sessionThreadId
+      return
+    }
+
+    const raw = window.localStorage.getItem(storageKey)
+    if (!raw) {
+      setMessages([])
+      hydratedSessionRef.current = sessionThreadId
+      return
+    }
+
+    try {
+      const parsed = JSON.parse(raw) as { messages?: Message[] }
+      setMessages(Array.isArray(parsed.messages) ? parsed.messages : [])
+    } catch {
+      setMessages([])
+    }
+
+    hydratedSessionRef.current = sessionThreadId
+  }, [sessionThreadId, workspaceSessionId])
 
   useEffect(() => {
     return () => {
@@ -1519,7 +1666,7 @@ export default function ChatWorkspace({
         }}
       >
         {showEmptyWorkspace ? (
-          showNewChatLanding ? (
+          activeTab === 'content' && showNewChatLanding ? (
             <EmptyLandingState
               input={input}
               onInputChange={setInput}

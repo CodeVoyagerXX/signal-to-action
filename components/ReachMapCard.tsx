@@ -8,6 +8,7 @@ import {
   Tooltip,
 } from 'recharts'
 import { RechartsDevtools } from '@recharts/devtools'
+import { useTypingAnimation } from '@/hooks/useTypingAnimation'
 
 interface ChannelBubble {
   id: string
@@ -23,6 +24,7 @@ interface ReachMapCardProps {
   channels: ChannelBubble[]
   contentChannelId: string
   onMoveContent: (fromChannelId: string, toChannelId: string) => void
+  isStreaming?: boolean
 }
 
 function bubbleSize(rate: number, minRate: number, maxRate: number): number {
@@ -36,7 +38,9 @@ export default function ReachMapCard({
   channels,
   contentChannelId,
   onMoveContent,
+  isStreaming = false,
 }: ReachMapCardProps) {
+  const displayTitle = useTypingAnimation({ text: title, isActive: isStreaming })
   const chartData = channels.map(channel => ({
     id: channel.id,
     label: channel.label,
@@ -160,7 +164,7 @@ export default function ReachMapCard({
 
       <div style={{ padding: 14 }}>
         <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-display)', marginBottom: 10 }}>
-          {title}
+          {displayTitle}
         </p>
 
         <div

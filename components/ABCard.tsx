@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { Check, Copy, TrendingUp } from 'lucide-react'
+import { useTypingAnimation } from '@/hooks/useTypingAnimation'
 
 interface Variant {
   label: string
@@ -17,15 +18,27 @@ interface ABCardProps {
   variantB: Variant
   onSelect?: (variant: 'A' | 'B') => void
   onDeploy?: (variant: 'A' | 'B') => void
+  isStreaming?: boolean
 }
 
-export default function ABCard({ variantA, variantB, onSelect, onDeploy }: ABCardProps) {
+export default function ABCard({ variantA, variantB, onSelect, onDeploy, isStreaming = false }: ABCardProps) {
   const [selected, setSelected] = useState<'A' | 'B' | null>(null)
 
   const handleSelect = (v: 'A' | 'B') => {
     setSelected(v)
     onSelect?.(v)
   }
+
+  const displayVariantContent = (key: 'A' | 'B') => {
+    const variant = key === 'A' ? variantA : variantB
+    const displaySubject = useTypingAnimation({ text: variant.subject || '', isActive: isStreaming })
+    const displayHook = useTypingAnimation({ text: variant.hook, isActive: isStreaming })
+
+    return { displaySubject, displayHook }
+  }
+
+  const variantAContent = displayVariantContent('A')
+  const variantBContent = displayVariantContent('B')
 
   return (
     <div
@@ -69,6 +82,7 @@ export default function ABCard({ variantA, variantB, onSelect, onDeploy }: ABCar
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
         {(['A', 'B'] as const).map((key) => {
           const variant = key === 'A' ? variantA : variantB
+          const content = key === 'A' ? variantAContent : variantBContent
           const isSelected = selected === key
           const color = key === 'A' ? '#111111' : '#555555'
 
@@ -123,7 +137,7 @@ export default function ABCard({ variantA, variantB, onSelect, onDeploy }: ABCar
                     SUBJECT LINE
                   </p>
                   <p style={{ fontSize: 12, color: 'var(--text-primary)', fontWeight: 500, lineHeight: 1.4 }}>
-                    {variant.subject}
+                    {content.displaySubject}
                   </p>
                 </div>
               )}
@@ -134,7 +148,7 @@ export default function ABCard({ variantA, variantB, onSelect, onDeploy }: ABCar
                   OPENING HOOK
                 </p>
                 <p style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                  {variant.hook}
+                  {content.displayHook}
                 </p>
               </div>
 

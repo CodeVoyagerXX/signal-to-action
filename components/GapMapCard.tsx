@@ -1,6 +1,7 @@
 'use client'
 
 import { ScatterChart } from '@mui/x-charts/ScatterChart'
+import { useTypingAnimation } from '@/hooks/useTypingAnimation'
 
 interface CompetitorPoint {
   name: string
@@ -24,6 +25,7 @@ interface GapMapCardProps {
   gaps: GapZone[]
   selectedGapId?: string | null
   onSelectGap: (gap: GapZone) => void
+  isStreaming?: boolean
 }
 
 export default function GapMapCard({
@@ -34,7 +36,10 @@ export default function GapMapCard({
   gaps,
   selectedGapId,
   onSelectGap,
+  isStreaming = false,
 }: GapMapCardProps) {
+  const displayTitle = useTypingAnimation({ text: title, isActive: isStreaming })
+  
   const competitorSeries = {
     label: 'Competitors',
     data: competitors.map((point, index) => ({ x: point.x, y: point.y, id: `competitor-${index}` })),
@@ -76,7 +81,7 @@ export default function GapMapCard({
 
       <div style={{ padding: 14 }}>
         <p style={{ fontSize: 13, color: 'var(--text-primary)', fontWeight: 600, marginBottom: 10, fontFamily: 'var(--font-display)' }}>
-          {title}
+          {displayTitle}
         </p>
 
         <div

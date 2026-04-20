@@ -104,6 +104,24 @@ function renderInlineMarkdown(text: string) {
   })
 }
 
+function formatStructuredResponse(text: string): string {
+  if (!text.trim()) return ''
+
+  return text
+    // Keep bold section labels on their own line.
+    .replace(/(\*\*[^*\n]+:\*\*)\s+/g, '$1\n')
+    // Break inline numbered lists into separate lines.
+    .replace(/\s+(?=\d+\.\s+)/g, '\n')
+    // Break inline dash bullets into separate lines.
+    .replace(/\s+(?=-\s+[A-Za-z(])/g, '\n')
+    // Keep explicit section prompts readable.
+    .replace(/\s+(?=Would you like me to:)/gi, '\n\n')
+    // Normalize excessive whitespace while preserving paragraph gaps.
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
 export default function StreamResponseCard({ text, isStreaming = false }: StreamResponseCardProps) {
   const cleaned = extractStreamDisplayText(text)
   const [visibleLength, setVisibleLength] = useState(0)
@@ -138,7 +156,8 @@ export default function StreamResponseCard({ text, isStreaming = false }: Stream
   }, [cleaned, isStreaming, visibleLength])
 
   const typedText = isStreaming ? cleaned.slice(0, visibleLength) : cleaned
-  const sections = typedText ? typedText.split(/\n{2,}/) : []
+  const formattedText = formatStructuredResponse(typedText)
+  const sections = formattedText ? formattedText.split(/\n{2,}/) : []
 
   if (sections.length === 0) return null
 

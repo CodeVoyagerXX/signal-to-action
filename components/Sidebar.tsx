@@ -26,7 +26,10 @@ interface SidebarProps {
   activeTab: SidebarTab
   onNavigate: (tab: SidebarTab) => void
   onNewChat: () => void
+  onClearCurrentSessionCache: () => void
   historyItems: HistoryItem[]
+  activeRecentId?: string
+  onSelectRecent: (itemId: string) => void
 }
 
 const stageColor = {
@@ -36,7 +39,7 @@ const stageColor = {
   feedback: '#777777',
 }
 
-export default function Sidebar({ activeTab, onNavigate, onNewChat, historyItems }: SidebarProps) {
+export default function Sidebar({ activeTab, onNavigate, onNewChat, onClearCurrentSessionCache, historyItems, activeRecentId, onSelectRecent }: SidebarProps) {
   const [expanded, setExpanded] = useState(false)
   const [navOpen, setNavOpen] = useState(true)
   const [recentOpen, setRecentOpen] = useState(true)
@@ -86,12 +89,14 @@ export default function Sidebar({ activeTab, onNavigate, onNewChat, historyItems
           {[
             { icon: Plus, label: 'New chat' },
             { icon: Search, label: 'Search' },
+            { icon: Zap, label: 'Clear session cache' },
             { icon: Briefcase, label: 'Customize' },
           ].map(({ icon: Icon, label }) => (
             <button
               key={label}
               onClick={() => {
                 if (label === 'New chat') onNewChat()
+                if (label === 'Clear session cache') onClearCurrentSessionCache()
               }}
               style={{
                 height: 34,
@@ -233,23 +238,27 @@ export default function Sidebar({ activeTab, onNavigate, onNewChat, historyItems
           {recentOpen && (
             <div style={{ overflowY: 'auto', paddingRight: 2 }}>
               {historyItems.map((item) => (
+              (() => {
+                const isActiveRecent = item.id === activeRecentId
+                return (
               <button
                 key={item.id}
-                onClick={() => onNavigate('history')}
+                onClick={() => onSelectRecent(item.id)}
                 style={{
                   width: '100%',
                   border: 'none',
-                  background: 'transparent',
+                  background: isActiveRecent ? 'var(--signal-glow)' : 'transparent',
                   textAlign: 'left',
                   borderRadius: 8,
                   padding: '8px 8px',
                   cursor: 'pointer',
                   marginBottom: 2,
+                  border: isActiveRecent ? '1px solid var(--signal-dim)' : '1px solid transparent',
                 }}
                 onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = 'var(--bg-elevated)' }}
-                onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = 'transparent' }}
+                onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = isActiveRecent ? 'var(--signal-glow)' : 'transparent' }}
               >
-                <p style={{ fontSize: 13, color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginBottom: 2 }}>
+                <p style={{ fontSize: 13, color: isActiveRecent ? 'var(--signal)' : 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginBottom: 2 }}>
                   {item.title}
                 </p>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -259,6 +268,8 @@ export default function Sidebar({ activeTab, onNavigate, onNewChat, historyItems
                   </span>
                 </div>
               </button>
+                )
+              })()
               ))}
             </div>
           )}

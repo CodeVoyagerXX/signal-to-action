@@ -1,6 +1,7 @@
 'use client'
 
 import { Copy, ShieldCheck, Sword, Target } from 'lucide-react'
+import { useTypingAnimation } from '@/hooks/useTypingAnimation'
 
 interface BattleCardProps {
   usLabel: string
@@ -11,6 +12,7 @@ interface BattleCardProps {
   keyDifferentiator: string
   signalReference?: string
   onCopy?: () => void
+  isStreaming?: boolean
 }
 
 function PointList({ title, points, tone }: { title: string; points: string[]; tone: 'positive' | 'neutral' }) {
@@ -63,7 +65,11 @@ export default function BattleCard({
   keyDifferentiator,
   signalReference,
   onCopy,
+  isStreaming = false,
 }: BattleCardProps) {
+  const displayGapStatement = useTypingAnimation({ text: gapStatement, isActive: isStreaming })
+  const displayKeyDifferentiator = useTypingAnimation({ text: keyDifferentiator, isActive: isStreaming })
+
   return (
     <div
       style={{
@@ -111,7 +117,7 @@ export default function BattleCard({
               POSITIONING GAP
             </p>
           </div>
-          <p style={{ margin: 0, color: 'var(--text-primary)', fontSize: 13, lineHeight: 1.6 }}>{gapStatement}</p>
+          <p style={{ margin: 0, color: 'var(--text-primary)', fontSize: 13, lineHeight: 1.6 }}>{displayGapStatement}</p>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
@@ -133,7 +139,7 @@ export default function BattleCard({
               KEY DIFFERENTIATOR
             </p>
           </div>
-          <p style={{ margin: 0, color: 'var(--text-primary)', fontSize: 13, lineHeight: 1.6 }}>{keyDifferentiator}</p>
+          <p style={{ margin: 0, color: 'var(--text-primary)', fontSize: 13, lineHeight: 1.6 }}>{displayKeyDifferentiator}</p>
         </div>
 
         {(signalReference || onCopy) && (

@@ -1,6 +1,7 @@
 'use client'
 
 import { TrendingUp, TrendingDown, Minus, ExternalLink } from 'lucide-react'
+import { useTypingAnimation } from '@/hooks/useTypingAnimation'
 
 interface Signal {
   label: string
@@ -13,9 +14,13 @@ interface IntelCardProps {
   summary: string
   signals: Signal[]
   sources?: number
+  isStreaming?: boolean
 }
 
-export default function IntelCard({ title, summary, signals, sources }: IntelCardProps) {
+export default function IntelCard({ title, summary, signals, sources, isStreaming = false }: IntelCardProps) {
+  const displayTitle = useTypingAnimation({ text: title, isActive: isStreaming })
+  const displaySummary = useTypingAnimation({ text: summary, isActive: isStreaming })
+  
   const sentimentIcon = {
     positive: TrendingUp,
     negative: TrendingDown,
@@ -72,10 +77,10 @@ export default function IntelCard({ title, summary, signals, sources }: IntelCar
             lineHeight: 1.4,
           }}
         >
-          {title}
+          {displayTitle}
         </p>
         <p style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: 12 }}>
-          {summary}
+          {displaySummary}
         </p>
 
         {/* Signals */}

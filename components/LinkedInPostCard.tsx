@@ -2,11 +2,24 @@
 
 import { useMemo, useRef, useState } from 'react'
 import { CircleDot, Image as ImageIcon, RefreshCw, SendHorizontal } from 'lucide-react'
+import { useTypingAnimation } from '@/hooks/useTypingAnimation'
 
 interface LinkedInPostCardProps {
   title: string
   initialDescription: string
   initialSeed: number
+  isStreaming?: boolean
+  generatedPosts?: LinkedInGeneratedPost[]
+}
+
+interface LinkedInGeneratedPost {
+  id?: string
+  angle?: string
+  hook?: string
+  body?: string
+  cta?: string
+  hashtags?: string[]
+  image_url?: string
 }
 
 type Channel = 'linkedin' | 'email'
@@ -65,10 +78,18 @@ Your VP Sales quota does not care about ghost meetings - it cares about deals.
 
 Worth 15 minutes to see the difference?`
 
-export default function LinkedInPostCard({ title, initialDescription, initialSeed }: LinkedInPostCardProps) {
+export default function LinkedInPostCard({ title, initialDescription, initialSeed, isStreaming = false, generatedPosts }: LinkedInPostCardProps) {
   const [channel, setChannel] = useState<Channel>('linkedin')
+  const displayTitle = useTypingAnimation({ text: title, isActive: isStreaming })
+  const [activePostIndex, setActivePostIndex] = useState(0)
+  const activePost = generatedPosts?.[activePostIndex]
+  const generatedPostText = [activePost?.hook, activePost?.body, activePost?.cta]
+    .filter(Boolean)
+    .join('\n\n')
+    .trim()
+  const initialLinkedInText = generatedPostText || initialDescription
   const [textByChannel, setTextByChannel] = useState<Record<Channel, string>>({
-    linkedin: initialDescription,
+    linkedin: initialLinkedInText,
     email: DEFAULT_EMAIL_TEXT,
   })
   const [seed, setSeed] = useState(initialSeed)
@@ -83,10 +104,34 @@ export default function LinkedInPostCard({ title, initialDescription, initialSee
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const currentText = textByChannel[channel]
+  const displayHashtags = activePost?.hashtags?.length ? activePost.hashtags : HASHTAGS
   const charLimit = channel === 'linkedin' ? 3000 : 999999
   const countWarn = currentText.length > charLimit * 0.9
 
-  const imageSrc = useMemo(() => uploadedImage ?? buildMockImage(seed, title), [uploadedImage, seed, title])
+  const imageSrc = useMemo(
+    () => uploadedImage ?? activePost?.image_url ?? buildMockImage(seed, displayTitle),
+    [uploadedImage, activePost?.image_url, seed, displayTitle]
+  )
+  const showImage = Boolean(uploadedImage || activePost?.image_url || imageGenerated)
+
+  const handleSelectPost = (index: number) => {
+    setActivePostIndex(index)
+    const selected = generatedPosts?.[index]
+    if (!selected) return
+
+    const nextLinkedInText = [selected.hook, selected.body, selected.cta]
+      .filter(Boolean)
+      .join('\n\n')
+      .trim()
+
+    if (!nextLinkedInText) return
+
+    setTextByChannel(prev => ({ ...prev, linkedin: nextLinkedInText }))
+    setUploadedImage(null)
+    setImageGenerated(Boolean(selected.image_url))
+    setStatus('Loaded generated post', '#639922')
+    setFooterText(`Loaded variant ${selected.id || index + 1}`)
+  }
 
   const setCurrentText = (value: string) => {
     setTextByChannel(prev => ({ ...prev, [channel]: value }))
@@ -273,6 +318,43 @@ export default function LinkedInPostCard({ title, initialDescription, initialSee
         </span>
       </div>
 
+      {generatedPosts && generatedPosts.length > 0 && (
+        <div
+          style={{
+            padding: '10px 14px',
+            borderBottom: '1px solid var(--border)',
+            background: 'var(--bg-card)',
+            display: 'flex',
+            gap: 6,
+            flexWrap: 'wrap',
+          }}
+        >
+          {generatedPosts.map((post, index) => {
+            const isActive = index === activePostIndex
+            const label = post.id || `Post ${index + 1}`
+            return (
+              <button
+                key={`${label}-${index}`}
+                type="button"
+                onClick={() => handleSelectPost(index)}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                  border: isActive ? '1px solid #0C447C' : '1px solid var(--border-bright)',
+                  background: isActive ? '#E6F1FB' : 'transparent',
+                  color: isActive ? '#0C447C' : 'var(--text-secondary)',
+                  fontSize: 11,
+                  cursor: 'pointer',
+                }}
+                title={post.angle || `LinkedIn post variant ${index + 1}`}
+              >
+                {label}
+              </button>
+            )
+          })}
+        </div>
+      )}
+
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', minHeight: 340 }}>
         <div
           style={{
@@ -337,7 +419,7 @@ export default function LinkedInPostCard({ title, initialDescription, initialSee
           <div>
             <p style={{ fontSize: 10, color: 'var(--text-muted)', letterSpacing: '0.04em', textTransform: 'uppercase', marginBottom: 4 }}>Visual</p>
             <div style={{ border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden', background: 'var(--bg-secondary)' }}>
-              {imageGenerated || uploadedImage ? (
+              {showImage ? (
                 <img src={imageSrc} alt="Generated visual" style={{ width: '100%', height: 130, objectFit: 'cover', display: 'block' }} />
               ) : (
                 <div onClick={() => generateImage('new')} style={{ height: 130, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, cursor: 'pointer' }}>
@@ -352,7 +434,7 @@ export default function LinkedInPostCard({ title, initialDescription, initialSee
                 <button onClick={onUploadClick} style={editorButtonStyle}>Upload</button>
                 <div style={{ flex: 1 }} />
                 <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                  {uploadedImage ? 'Uploaded' : imageGenerated ? IMG_STYLES[imgStyleIndex] : ''}
+                  {uploadedImage ? 'Uploaded' : activePost?.image_url ? 'Generated' : imageGenerated ? IMG_STYLES[imgStyleIndex] : ''}
                 </span>
               </div>
             </div>
@@ -377,7 +459,7 @@ export default function LinkedInPostCard({ title, initialDescription, initialSee
           <div>
             <p style={{ fontSize: 10, color: 'var(--text-muted)', letterSpacing: '0.04em', textTransform: 'uppercase', marginBottom: 4 }}>Hashtags</p>
             <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-              {HASHTAGS.map(tag => (
+              {displayHashtags.map(tag => (
                 <span key={tag} style={{ padding: '2px 7px', borderRadius: 20, fontSize: 11, background: '#E6F1FB', color: '#0C447C' }}>
                   {tag}
                 </span>
@@ -416,10 +498,10 @@ export default function LinkedInPostCard({ title, initialDescription, initialSee
               <p style={{ padding: '0 12px 10px', fontSize: 12, color: 'var(--text-primary)', lineHeight: 1.6, whiteSpace: 'pre-wrap', margin: 0 }}>
                 {currentText.split('\n').slice(0, 3).join('\n')}
                 {'\n'}
-                <span style={{ color: '#185FA5' }}>{HASHTAGS.slice(0, 3).join(' ')}</span>
+                <span style={{ color: '#185FA5' }}>{displayHashtags.slice(0, 3).join(' ')}</span>
               </p>
 
-              {imageGenerated || uploadedImage ? (
+              {showImage ? (
                 <img src={imageSrc} alt="LinkedIn visual" style={{ width: '100%', height: 130, objectFit: 'cover', display: 'block', borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)' }} />
               ) : (
                 <div style={{ width: '100%', height: 130, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, color: 'var(--text-muted)', background: 'var(--bg-secondary)', borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)' }}>
@@ -461,7 +543,7 @@ export default function LinkedInPostCard({ title, initialDescription, initialSee
                 <p style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-primary)', marginTop: 6, marginBottom: 0 }}>{emailSubject}</p>
               </div>
 
-              {imageGenerated || uploadedImage ? (
+              {showImage ? (
                 <img src={imageSrc} alt="Email visual" style={{ width: '100%', height: 90, objectFit: 'cover', display: 'block', borderBottom: '1px solid var(--border)' }} />
               ) : (
                 <div style={{ width: '100%', height: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, color: 'var(--text-muted)', background: 'var(--bg-secondary)', borderBottom: '1px solid var(--border)' }}>
