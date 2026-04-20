@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { fetchLiveProspectQueue, type LiveQueueItem } from '@/lib/api'
 
 type Channel = 'Email' | 'LinkedIn'
 type Status = 'ready' | 'sending' | 'paused'
@@ -54,17 +55,6 @@ const CHANNEL_STYLES: Record<Channel, { bg: string; color: string }> = {
   LinkedIn: { bg: '#E6F1FB', color: '#0C447C' },
 }
 
-const INITIAL_PROSPECTS: Prospect[] = [
-  { id: 1, name: 'Tom Chen',       company: 'Acme Inc', role: 'VP Sales',            initials: 'TC', channel: 'Email',    signalIndex: 0, status: 'ready',   initialDelay: 240  },
-  { id: 2, name: 'Amy Li',         company: 'Stripe',   role: 'Head of Growth',      initials: 'AL', channel: 'LinkedIn', signalIndex: 2, status: 'sending', initialDelay: 0    },
-  { id: 3, name: 'Ravi Patel',     company: 'Notion',   role: 'Director of Revenue', initials: 'RP', channel: 'Email',    signalIndex: 1, status: 'ready',   initialDelay: 720  },
-  { id: 4, name: 'Sara Okonkwo',   company: 'Linear',   role: 'VP Marketing',        initials: 'SO', channel: 'LinkedIn', signalIndex: 3, status: 'ready',   initialDelay: 1080 },
-  { id: 5, name: 'James Wu',       company: 'Vercel',   role: 'Head of Sales',       initials: 'JW', channel: 'Email',    signalIndex: 4, status: 'paused',  initialDelay: 0    },
-  { id: 6, name: 'Priya Mehta',    company: 'Figma',    role: 'CRO',                 initials: 'PM', channel: 'LinkedIn', signalIndex: 5, status: 'ready',   initialDelay: 1440 },
-  { id: 7, name: 'Lucas Ferreira', company: 'Loom',     role: 'VP Revenue',          initials: 'LF', channel: 'Email',    signalIndex: 0, status: 'ready',   initialDelay: 1800 },
-  { id: 8, name: 'Elena Vasquez',  company: 'Retool',   role: 'Director of Sales',   initials: 'EV', channel: 'LinkedIn', signalIndex: 1, status: 'ready',   initialDelay: 2160 },
-]
-
 function fmtTime(seconds: number): string {
   if (seconds <= 0) return 'now'
   const m = Math.floor(seconds / 60)
@@ -81,17 +71,97 @@ const FILTERS: { label: string; value: FilterType }[] = [
   { label: 'Paused',      value: 'paused'   },
 ]
 
-export default function LiveProspectQueue() {
-  const [prospects, setProspects] = useState<Prospect[]>(INITIAL_PROSPECTS)
+export default function LiveProspectQueue({ sessionId }: { sessionId?: string }) {
+  const [prospects, setProspects] = useState<Prospect[]>([])
   const [timers, setTimers] = useState<Record<number, number>>(() => {
-    const t: Record<number, number> = {}
-    INITIAL_PROSPECTS.forEach(p => {
-      if (p.status === 'ready') t[p.id] = p.initialDelay
-    })
-    return t
+    return {}
   })
   const [filter, setFilter] = useState<FilterType>('all')
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [stats, setStats] = useState({ sentToday: 0, totalQueued: 0, replyRate: 0 })
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+
+  const mapStatus = (status: string): Status => {
+    const lower = (status || '').toLowerCase()
+    if (lower === 'queued') return 'ready'
+    if (lower === 'sent' || lower === 'opened') return 'sending'
+    return 'paused'
+  }
+
+  const computeInitialDelay = (item: LiveQueueItem): number => {
+    const createdAt = item.created_at ? new Date(item.created_at).getTime() : Date.now()
+    const target = createdAt + 15 * 60 * 1000
+    const leftMs = target - Date.now()
+    return Math.max(0, Math.floor(leftMs / 1000))
+  }
+
+  const mapItemToProspect = (item: LiveQueueItem): Prospect => {
+    const channel = (item.channel || 'email').toLowerCase() === 'linkedin' ? 'LinkedIn' : 'Email'
+    const name = (item.prospect_name || item.email || 'Prospect').trim()
+    const initials = name
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map(part => part[0]?.toUpperCase() || '')
+      .join('') || 'P'
+
+    return {
+      id: item.id,
+      name,
+      company: (item.company || 'Unknown company').trim(),
+      role: item.variant_used ? `Variant ${item.variant_used} · Touch ${item.touch_number ?? 1}` : `Touch ${item.touch_number ?? 1}`,
+      initials,
+      channel,
+      signalIndex: item.id % SIGNAL_TYPES.length,
+      status: mapStatus(item.status),
+      initialDelay: computeInitialDelay(item),
+    }
+  }
+
+  const loadQueue = useCallback(async () => {
+    try {
+      const response = await fetchLiveProspectQueue(sessionId)
+      const mapped = response.items.map(mapItemToProspect)
+      setProspects(mapped)
+
+      setTimers(prev => {
+        const next: Record<number, number> = {}
+        mapped.forEach(p => {
+          if (p.status === 'ready') {
+            next[p.id] = prev[p.id] ?? p.initialDelay
+          }
+        })
+        return next
+      })
+
+      const sent = (response.stats.sent || 0) + (response.stats.opened || 0)
+      const replied = response.stats.replied || 0
+      const replyRate = sent > 0 ? Math.round((replied / sent) * 100) : 0
+      setStats({
+        sentToday: sent,
+        totalQueued: response.stats.total || mapped.length,
+        replyRate,
+      })
+      setError(null)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to load live queue'
+      setError(message)
+    } finally {
+      setIsLoading(false)
+    }
+  }, [sessionId])
+
+  useEffect(() => {
+    setIsLoading(true)
+    void loadQueue()
+
+    const poll = setInterval(() => {
+      void loadQueue()
+    }, 5000)
+
+    return () => clearInterval(poll)
+  }, [loadQueue])
 
   // Single stable interval — reads latest state via functional updaters
   useEffect(() => {
@@ -159,9 +229,15 @@ export default function LiveProspectQueue() {
           LIVE PROSPECT QUEUE
         </span>
         <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-          {prospects.length} queued
+          {stats.totalQueued || prospects.length} queued
         </span>
       </div>
+
+      {(isLoading || error) && (
+        <div style={{ padding: '8px 16px', borderBottom: '1px solid var(--border)', fontSize: 11, color: error ? '#9d3124' : 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+          {error ? `Live queue unavailable: ${error}` : 'Loading live queue...'}
+        </div>
+      )}
 
       {/* Filters */}
       <div style={{ display: 'flex', gap: 6, padding: '9px 16px', borderBottom: '1px solid var(--border)', overflowX: 'auto' }}>
@@ -212,9 +288,9 @@ export default function LiveProspectQueue() {
       {/* Footer */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 16px', borderTop: '1px solid var(--border)', background: 'var(--bg-elevated)', flexWrap: 'wrap', gap: 8 }}>
         <div style={{ display: 'flex', gap: 16 }}>
-          <FooterStat label="Sent today" value="12" />
-          <FooterStat label="Daily limit" value="80" />
-          <FooterStat label="Reply rate" value="24%" />
+          <FooterStat label="Sent today" value={`${stats.sentToday}`} />
+          <FooterStat label="Daily limit" value={`${stats.totalQueued || prospects.length}`} />
+          <FooterStat label="Reply rate" value={`${stats.replyRate}%`} />
         </div>
         <button style={{ padding: '5px 12px', borderRadius: 6, border: '1px solid var(--border-bright)', background: 'transparent', color: 'var(--text-muted)', fontSize: 11, cursor: 'pointer', fontFamily: 'var(--font-sans)' }}>
           + Add prospects

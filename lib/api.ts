@@ -22,6 +22,46 @@ export interface AnalyseStreamChunk {
 	risks?: string[] // research risks
 }
 
+export interface LiveQueueItem {
+	id: number
+	campaign_id: string
+	prospect_name?: string | null
+	email: string
+	company?: string | null
+	channel?: string | null
+	status: string
+	variant_used?: string | null
+	touch_number?: number | null
+	created_at?: string | null
+	sent_at?: string | null
+	opened_at?: string | null
+	replied_at?: string | null
+	error_msg?: string | null
+}
+
+export interface LiveQueueStats {
+	queued: number
+	sent: number
+	opened: number
+	replied: number
+	bounced: number
+	error: number
+	total: number
+}
+
+export interface LiveQueueResponse {
+	session_id?: string | null
+	items: LiveQueueItem[]
+	stats: LiveQueueStats
+}
+
+export interface LaunchCampaignResponse {
+	status: string
+	message: string
+	campaign_id?: string
+	prospects_queued?: number
+}
+
 interface StreamHandlers {
 	onChunk: (chunk: AnalyseStreamChunk) => void
 	signal?: AbortSignal
@@ -166,4 +206,106 @@ export async function streamAnalyse(
 	}
 
 	throw lastError ?? new Error('Unable to connect to backend stream.')
+}
+
+export async function fetchLiveProspectQueue(sessionId?: string): Promise<LiveQueueResponse> {
+	let lastError: unknown
+
+	for (const baseUrl of API_BASES) {
+		try {
+			const url = new URL(`${baseUrl}/v1/outreach/queue`)
+			if (sessionId) {
+				url.searchParams.set('session_id', sessionId)
+			}
+
+			const response = await fetch(url.toString(), {
+				method: 'GET',
+				headers: { 'Content-Type': 'application/json' },
+			})
+
+			if (!response.ok) {
+				const errorText = await response.text()
+				throw new Error(errorText || `Request failed (${response.status})`)
+			}
+
+			const data = (await response.json()) as LiveQueueResponse
+			return {
+				session_id: data.session_id,
+				items: Array.isArray(data.items) ? data.items : [],
+				stats: data.stats ?? {
+					queued: 0,
+					sent: 0,
+					opened: 0,
+					replied: 0,
+					bounced: 0,
+					error: 0,
+					total: 0,
+				},
+			}
+		} catch (error) {
+			lastError = error
+		}
+	}
+
+	throw lastError ?? new Error('Unable to fetch live outreach queue.')
+}
+
+export async function launchCampaign(payload: {
+	thread_id: string
+	selected_variant: 'A' | 'B'
+}): Promise<LaunchCampaignResponse> {
+	let lastError: unknown
+
+	for (const baseUrl of API_BASES) {
+		try {
+			const response = await fetch(`${baseUrl}/v1/outreach/launch`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(payload),
+			})
+
+			const contentType = response.headers.get('content-type') || ''
+
+			if (!response.ok) {
+				const bodyText = await response.text()
+				const isJson = contentType.includes('application/json')
+
+				if (isJson) {
+					let parsedDetail = ''
+					try {
+						const parsed = JSON.parse(bodyText) as { detail?: string }
+						parsedDetail = parsed.detail || ''
+					} catch {
+						// Fall through to plain-text fallback below.
+					}
+
+					if (parsedDetail) {
+						throw new Error(parsedDetail)
+					}
+
+					throw new Error(`Request failed (${response.status}): ${bodyText || response.statusText}`)
+				}
+
+				// If HTML is returned, this likely hit the Next.js server instead of backend API.
+				if (bodyText.trim().startsWith('<!DOCTYPE') || bodyText.trim().startsWith('<html')) {
+					throw new Error(
+						`Received HTML error page from ${baseUrl} (status ${response.status}). Verify frontend is calling backend on port 8000.`
+					)
+				}
+
+				throw new Error(`Request failed (${response.status}): ${bodyText || response.statusText}`)
+			}
+
+			if (contentType.includes('application/json')) {
+				return (await response.json()) as LaunchCampaignResponse
+			}
+
+			const text = await response.text()
+			throw new Error(`Unexpected non-JSON success response: ${text.slice(0, 200)}`)
+		} catch (error) {
+			lastError = error
+		}
+	}
+
+	throw lastError ?? new Error('Unable to launch outreach campaign.')
 }

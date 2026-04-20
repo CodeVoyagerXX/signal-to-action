@@ -10,13 +10,15 @@ import IntelCard from './IntelCard'
 import GapMapCard from './GapMapCard'
 import ReachMapCard from './ReachMapCard'
 import LinkedInPostCard from '@/components/LinkedInPostCard'
+import FlyerCard, { type FlyerVariant } from '@/components/FlyerCard'
+import EmailCampaignCard from '@/components/EmailCampaignCard'
 import LiveProspectQueue from './LiveProspectQueue'
 import StreamResponseCard, { extractStreamDisplayText } from './StreamResponseCard'
 import { ThinkingBlock } from './ThinkingBlock'
 import { TypingText } from './TypingText'
 import type { SidebarTab } from './ContextPanel'
 import { HISTORY_RESEARCH_QUERY, HISTORY_RESEARCH_SOURCES } from '@/lib/historyResearch'
-import { streamAnalyse, type AnalyseStreamChunk } from '@/lib/api'
+import { launchCampaign, streamAnalyse, type AnalyseStreamChunk } from '@/lib/api'
 
 type MessageRole = 'user' | 'agent'
 
@@ -47,6 +49,9 @@ interface TextMessage extends BaseMessage {
 interface ABMessage extends BaseMessage {
   type: 'ab'
   intro: string
+  isEmailSequence?: boolean  // true if this is from email_sequence generation
+  emailVariantA?: EmailSequenceVariant  // raw email variant if isEmailSequence
+  emailVariantB?: EmailSequenceVariant  // raw email variant if isEmailSequence
   variantA: {
     label: string
     angle: string
@@ -119,7 +124,14 @@ interface ProspectQueueMessage extends BaseMessage {
   intro: string
 }
 
-type Message = TextMessage | ABMessage | BattleCardMessage | ClarifyMessage | IntelMessage | GapMapMessage | ReachMapMessage | LinkedInPostMessage | ProspectQueueMessage
+interface FlyerMessage extends BaseMessage {
+  type: 'flyer'
+  intro: string
+  title: string
+  flyers: FlyerVariant[]
+}
+
+type Message = TextMessage | ABMessage | BattleCardMessage | ClarifyMessage | IntelMessage | GapMapMessage | ReachMapMessage | LinkedInPostMessage | ProspectQueueMessage | FlyerMessage
 
 type EmailSequenceVariant = {
   id?: string
@@ -156,6 +168,12 @@ type LinkedInGeneratedPost = {
 
 type LinkedInPostsAsset = {
   posts?: LinkedInGeneratedPost[]
+}
+
+type FlyersAsset = {
+  flyers?: FlyerVariant[]
+  title?: string
+  intro?: string
 }
 
 const QUICK_PROMPTS = [
@@ -516,6 +534,10 @@ function MessageBubble({
   onMoveContent,
   isStreaming,
   onDeployVariant,
+  sessionThreadId,
+  deployEmailCampaign,
+  deployingMessageIds,
+  deployErrors,
 }: {
   msg: Message
   selectedGapId: string | null
@@ -524,6 +546,10 @@ function MessageBubble({
   onMoveContent: (fromChannelId: string, toChannelId: string) => void
   isStreaming: boolean
   onDeployVariant: (variant: 'A' | 'B', variantLabel: string) => void
+  sessionThreadId: string
+  deployEmailCampaign: (variant: 'A' | 'B', messageId: string) => Promise<void>
+  deployingMessageIds: string[]
+  deployErrors: Record<string, string>
 }) {
   const isUser = msg.role === 'user'
 
@@ -609,7 +635,20 @@ function MessageBubble({
           </>
         )}
 
-        {msg.type === 'ab' && (
+        {msg.type === 'ab' && msg.isEmailSequence && msg.emailVariantA && msg.emailVariantB ? (
+          <>
+            <div style={{ marginBottom: 8 }}>
+              <StreamResponseCard text={msg.intro} isStreaming={isStreaming} />
+            </div>
+            <EmailCampaignCard
+              variantA={msg.emailVariantA}
+              variantB={msg.emailVariantB}
+              onDeploy={variant => deployEmailCampaign(variant, msg.id)}
+              isDeploying={deployingMessageIds.includes(msg.id)}
+              deployError={deployErrors[msg.id] || null}
+            />
+          </>
+        ) : msg.type === 'ab' ? (
           <>
             <div style={{ marginBottom: 8 }}>
               <StreamResponseCard text={msg.intro} isStreaming={isStreaming} />
@@ -621,7 +660,7 @@ function MessageBubble({
               isStreaming={isStreaming}
             />
           </>
-        )}
+        ) : null}
 
         {msg.type === 'battlecard' && (
           <>
@@ -707,7 +746,21 @@ function MessageBubble({
               isStreaming={isStreaming}
               style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.7, marginBottom: 6 }}
             />
-            <LiveProspectQueue />
+            <LiveProspectQueue sessionId={sessionThreadId} />
+          </>
+        )}
+
+        {msg.type === 'flyer' && (
+          <>
+            <div style={{ marginBottom: 8 }}>
+              <StreamResponseCard text={msg.intro} isStreaming={isStreaming} />
+            </div>
+            <FlyerCard
+              title={msg.title}
+              intro={msg.intro}
+              flyers={msg.flyers}
+              isStreaming={isStreaming}
+            />
           </>
         )}
 
@@ -863,6 +916,7 @@ function EmptyWorkspaceState({
   onMoveContent,
   selectedHistorySourceId,
   onHistorySourceSelect,
+  sessionThreadId,
 }: {
   activeTab: SidebarTab
   selectedGapId: string | null
@@ -871,6 +925,7 @@ function EmptyWorkspaceState({
   onMoveContent: (fromChannelId: string, toChannelId: string) => void
   selectedHistorySourceId: string
   onHistorySourceSelect: (sourceId: string) => void
+  sessionThreadId: string
 }) {
   const tabWorkspaceStyle: React.CSSProperties = {
     width: '100%',
@@ -920,7 +975,7 @@ function EmptyWorkspaceState({
     return (
       <div style={tabWorkspaceStyle}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <LiveProspectQueue />
+          <LiveProspectQueue sessionId={sessionThreadId} />
         </div>
       </div>
     )
@@ -1007,6 +1062,8 @@ export default function ChatWorkspace({
   const [typing, setTyping] = useState(false)
   const [selectedGapId, setSelectedGapId] = useState<string | null>(null)
   const [contentChannelId, setContentChannelId] = useState('email')
+  const [deployingMessageIds, setDeployingMessageIds] = useState<string[]>([])
+  const [deployErrors, setDeployErrors] = useState<Record<string, string>>({})
   const bottomRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const streamAbortRef = useRef<AbortController | null>(null)
@@ -1086,6 +1143,57 @@ export default function ChatWorkspace({
     return parsed
   }
 
+  const parseEmailSequenceFromPlainText = (rawText?: string): EmailSequenceAsset | null => {
+    if (!rawText) return null
+    if (!/variant\s*a\s*:/i.test(rawText) || !/variant\s*b\s*:/i.test(rawText)) return null
+
+    const variantRegex = /Variant\s+([AB])\s*:\s*([^\n]*)\n([\s\S]*?)(?=\n\s*Variant\s+[AB]\s*:|$)/gi
+    const variants: EmailSequenceVariant[] = []
+
+    const extractTouch = (section: string, touchNumber: 1 | 2 | 3, label: string) => {
+      const subjectMatch = section.match(new RegExp(`Touch\\s*${touchNumber}\\s*:\\s*Subject:\\s*([^\\n]+)`, 'i'))
+      const bodyMatch = section.match(new RegExp(`(?:\\*${label}:\\*|${label}:)\\s*\"([^\"]+)\"`, 'i'))
+      return {
+        subject: subjectMatch?.[1]?.trim(),
+        body: bodyMatch?.[1]?.trim(),
+      }
+    }
+
+    let match: RegExpExecArray | null
+    while ((match = variantRegex.exec(rawText)) !== null) {
+      const id = match[1]?.toUpperCase() as 'A' | 'B'
+      const angle = match[2]?.trim()
+      const section = match[3] || ''
+
+      const touch1 = extractTouch(section, 1, 'Opening')
+      const touch2 = extractTouch(section, 2, 'Follow-up')
+      const touch3 = extractTouch(section, 3, 'Final touch')
+
+      variants.push({
+        id,
+        angle,
+        touch_1: {
+          subject: touch1.subject,
+          body: touch1.body,
+          cta: touch1.body,
+        },
+        touch_2: {
+          subject: touch2.subject,
+          body: touch2.body,
+          cta: touch2.body,
+        },
+        touch_3: {
+          subject: touch3.subject,
+          body: touch3.body,
+          cta: touch3.body,
+        },
+      })
+    }
+
+    if (variants.length === 0) return null
+    return { variants }
+  }
+
   const parseBattleCardFromText = (rawText?: string): BattleCardAsset | null => {
     const parsed = parseDraftedAssetFromText<BattleCardAsset>(rawText, 'battle_card')
     if (!parsed) return null
@@ -1113,8 +1221,10 @@ export default function ChatWorkspace({
     const action = (chunk.action || '').toLowerCase()
     const node = (chunk.node || '').toLowerCase()
     const text = chunk.text || ''
+    const asset = chunk.asset as Record<string, unknown> | undefined
 
     if (/\[Drafted:\s*email_sequence\]/i.test(text)) return true
+    if (asset?.email_sequence) return true
     if (action.includes('generate_email_sequence') || action.includes('email_sequence')) return true
     if (node.includes('generate_email_sequence')) return true
 
@@ -1143,6 +1253,33 @@ export default function ChatWorkspace({
     if (node.includes('generate_linkedin_post') || node.includes('linkedin_post') || node.includes('linkedin_posts')) return true
 
     return false
+  }
+
+  const isFlyerResponseChunk = (chunk: AnalyseStreamChunk): boolean => {
+    const action = (chunk.action || '').toLowerCase()
+    const node = (chunk.node || '').toLowerCase()
+    const text = (chunk.text || '').toLowerCase()
+    const asset = chunk.asset as Record<string, unknown> | undefined
+
+    if (asset?.flyers || asset?.flyer) return true
+    if (action.includes('flyer') || action.includes('generate_flyer')) return true
+    if (node.includes('flyer') || node.includes('generate_flyer')) return true
+    if (text.includes('[drafted: flyer') || text.includes('[drafted: flyers')) return true
+
+    return false
+  }
+
+  const parseFlyersFromText = (rawText?: string): FlyersAsset | null => {
+    const flyers = parseDraftedAssetFromText<FlyersAsset>(rawText, 'flyers')
+    if (flyers?.flyers?.length) return flyers
+
+    const singleFlyers = parseDraftedAssetFromText<FlyersAsset>(rawText, 'flyer')
+    if (singleFlyers?.flyers?.length) return singleFlyers
+
+    const singleFlyer = parseDraftedAssetFromText<FlyerVariant>(rawText, 'flyer')
+    if (singleFlyer) return { flyers: [singleFlyer] }
+
+    return null
   }
 
   const buildLinkedInPostMessage = (chunk: AnalyseStreamChunk, streamMessageId: string): LinkedInPostMessage | null => {
@@ -1178,14 +1315,54 @@ export default function ChatWorkspace({
       generatedPosts: posts,
     }
   }
+
+  const buildFlyerMessage = (chunk: AnalyseStreamChunk, streamMessageId: string): FlyerMessage | null => {
+    if (!isFlyerResponseChunk(chunk)) return null
+
+    const asset = chunk.asset as Record<string, unknown> | undefined
+    const flyersAsset = asset?.flyers as FlyersAsset | undefined
+    const flyerAsset = asset?.flyer as FlyerVariant | FlyersAsset | undefined
+    const fromText = parseFlyersFromText(chunk.text)
+
+    const flyerList = [
+      ...(flyersAsset?.flyers || []),
+      ...(Array.isArray((flyerAsset as FlyersAsset | undefined)?.flyers)
+        ? ((flyerAsset as FlyersAsset).flyers || [])
+        : []),
+      ...((flyerAsset && !Array.isArray((flyerAsset as FlyersAsset).flyers) && (flyerAsset as FlyerVariant).headline)
+        ? [flyerAsset as FlyerVariant]
+        : []),
+      ...(fromText?.flyers || []),
+    ].filter(Boolean)
+
+    if (flyerList.length === 0) return null
+
+    const introText = extractStreamDisplayText(stripDraftedPayloadFromText(chunk.text || ''))
+    const derivedTitle =
+      flyersAsset?.title ||
+      (flyerAsset as FlyersAsset | undefined)?.title ||
+      fromText?.title ||
+      flyerList[0]?.title ||
+      'Campaign Flyer'
+
+    return {
+      id: streamMessageId,
+      role: 'agent',
+      type: 'flyer',
+      stage: resolveStage(chunk.action) ?? 'generate',
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      intro: introText || flyersAsset?.intro || fromText?.intro || `Generated ${flyerList.length} flyer variant${flyerList.length > 1 ? 's' : ''}.`,
+      title: derivedTitle,
+      flyers: flyerList,
+    }
+  }
   const isValidVariant = (variant: EmailSequenceVariant): boolean => {
-    // Check if variant has meaningful data
     const hasAngle = Boolean(variant.angle || variant.hypothesis)
-    const hasBody = Boolean(variant.touch_1?.body || variant.signal_reference)
-    const hasCta = Boolean(variant.touch_1?.cta)
-    
-    // At least 2 of these should be present
-    return [hasAngle, hasBody, hasCta].filter(Boolean).length >= 2
+    const hasSubject = Boolean(variant.touch_1?.subject || variant.touch_2?.subject || variant.touch_3?.subject)
+    const hasBody = Boolean(variant.touch_1?.body || variant.touch_2?.body || variant.touch_3?.body || variant.signal_reference)
+    const hasCta = Boolean(variant.touch_1?.cta || variant.touch_2?.cta || variant.touch_3?.cta)
+
+    return hasAngle || hasSubject || hasBody || hasCta
   }
 
   const normalizeEmailVariant = (variant: EmailSequenceVariant, fallbackLabel: 'A' | 'B') => {
@@ -1205,17 +1382,17 @@ export default function ChatWorkspace({
   const buildEmailSequenceMessage = (chunk: AnalyseStreamChunk, streamMessageId: string): ABMessage | null => {
     const asset = chunk.asset as Record<string, unknown> | undefined
     const emailSequenceFromAsset = asset?.email_sequence as EmailSequenceAsset | undefined
-    const emailSequenceFromText = parseEmailSequenceFromText(chunk.text)
-    const emailSequence = emailSequenceFromAsset || emailSequenceFromText
+    const emailSequenceFromDraftText = parseEmailSequenceFromText(chunk.text)
+    const emailSequenceFromPlainText = parseEmailSequenceFromPlainText(chunk.text)
+    const emailSequence = emailSequenceFromAsset || emailSequenceFromDraftText || emailSequenceFromPlainText
     const variants = emailSequence?.variants || []
 
     if (variants.length === 0) return null
 
-    // Prevent stale cards from rendering on unrelated conversational turns.
-    if (!isEmailSequenceResponseChunk(chunk)) return null
+    // Prevent stale cards on unrelated turns, but allow explicit plain-text variant blocks.
+    if (!isEmailSequenceResponseChunk(chunk) && !emailSequenceFromPlainText) return null
     
-    // Only create AB card if variants have meaningful data
-    if (!isValidVariant(variants[0]) || !isValidVariant(variants[1] || variants[0])) {
+    if (!isValidVariant(variants[0]) && !isValidVariant(variants[1] || variants[0])) {
       return null
     }
 
@@ -1229,6 +1406,9 @@ export default function ChatWorkspace({
       stage: resolveStage(chunk.action) ?? 'generate',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       intro: extractStreamDisplayText(stripDraftedPayloadFromText(chunk.text || '')) || 'Generated an email sequence with A/B variants.',
+      isEmailSequence: true,
+      emailVariantA: variants[0],
+      emailVariantB: variants[1] || variants[0],
       variantA: first,
       variantB: second,
     }
@@ -1341,6 +1521,20 @@ export default function ChatWorkspace({
 
           const next = [...prev]
           next[index] = linkedInPostMessage
+          return next
+        })
+        hasStreamedText = true
+        return
+      }
+
+      const flyerMessage = buildFlyerMessage(chunk, streamMessageId)
+      if (flyerMessage) {
+        setMessages(prev => {
+          const index = prev.findIndex(msg => msg.id === streamMessageId)
+          if (index === -1) return [...prev, flyerMessage]
+
+          const next = [...prev]
+          next[index] = flyerMessage
           return next
         })
         hasStreamedText = true
@@ -1463,6 +1657,16 @@ export default function ChatWorkspace({
   }, [messages, typing])
 
   useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+
+    const maxHeight = 180
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 44), maxHeight)}px`
+    el.style.overflowY = el.scrollHeight > maxHeight ? 'auto' : 'hidden'
+  }, [input])
+
+  useEffect(() => {
     if (typeof window === 'undefined') return
     if (!sessionThreadId) return
     if (hydratedSessionRef.current !== sessionThreadId) return
@@ -1526,6 +1730,65 @@ export default function ChatWorkspace({
 
   const deployVariant = (variant: 'A' | 'B', variantLabel: string) => {
     void submitPrompt(`Deploy ${variantLabel}`)
+  }
+
+  const deployEmailCampaign = async (variant: 'A' | 'B', messageId: string) => {
+    try {
+      setDeployingMessageIds(prev => [...prev, messageId])
+      setDeployErrors(prev => ({ ...prev, [messageId]: '' }))
+
+      const result = await launchCampaign({
+        thread_id: sessionThreadId,
+        selected_variant: variant,
+      })
+      
+      // Add success message
+      const successMsg: TextMessage = {
+        id: `${Date.now()}-launch-success`,
+        role: 'agent',
+        type: 'text',
+        stage: 'generate',
+        content: `✅ Campaign launched successfully!\n\n📊 Results:\n• Prospects queued: ${result.prospects_queued}\n• Campaign ID: ${result.campaign_id}\n\nYour email campaign with Variant ${variant} is now running. You can monitor progress in the outreach queue.`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      }
+      
+      setMessages(prev => [...prev, successMsg])
+      onSessionActivity?.({
+        threadId: sessionThreadId,
+        title: `Campaign deployed - Variant ${variant}`,
+        subtitle: 'Email campaign launched',
+        stage: 'generate',
+        timestamp: new Date().toLocaleString(),
+      })
+    } catch (err) {
+      const rawErrorMsg = err instanceof Error ? err.message : 'Unknown error occurred'
+      const lowerError = rawErrorMsg.toLowerCase()
+
+      const errorMsg = lowerError.includes('no approved prospects found')
+        ? 'No approved prospects found for this session. Approve prospects first, then deploy the email variant.'
+        : lowerError.includes('session checkpoint not found')
+          ? 'Session data was not found. Generate outreach content in this chat session before deploying.'
+          : rawErrorMsg
+
+      setDeployErrors(prev => ({ ...prev, [messageId]: errorMsg }))
+
+      if (lowerError.includes('no approved prospects found')) {
+        const guidanceMsg: TextMessage = {
+          id: `${Date.now()}-launch-guidance`,
+          role: 'agent',
+          type: 'text',
+          stage: 'feedback',
+          content:
+            'Deployment is blocked because there are no approved prospects in this session yet. Run prospect discovery and approve at least one prospect, then click Deploy Variant again.',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        }
+        setMessages(prev => [...prev, guidanceMsg])
+      }
+
+      console.error('Campaign deployment error:', err)
+    } finally {
+      setDeployingMessageIds(prev => prev.filter(id => id !== messageId))
+    }
   }
 
   const handleKey = (e: React.KeyboardEvent) => {
@@ -1597,6 +1860,109 @@ export default function ChatWorkspace({
     setMessages(prev => [...prev, postMsg])
   }
 
+  const appendIntelligenceDemo = (action: string) => {
+    const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
+    if (action === 'Generate positioning gap map') {
+      const demoMessage: GapMapMessage = {
+        id: `${Date.now()}-gapmap-demo`,
+        role: 'agent',
+        type: 'gapmap',
+        stage: 'research',
+        intro: 'Mapped competitor positioning on price versus automation level. Click a gap to target an underserved segment.',
+        title: 'AI SDR Positioning Gap Map',
+        xLabel: 'Price (low -> high)',
+        yLabel: 'Automation Level (low -> high)',
+        competitors: [
+          { name: 'Apollo', x: 58, y: 74 },
+          { name: 'Outreach', x: 81, y: 78 },
+          { name: 'Clay', x: 69, y: 64 },
+          { name: 'Lemlist', x: 46, y: 52 },
+        ],
+        gaps: [
+          { id: 'high-auto-low-price', label: 'Gap A\nHigh Auto / Low Price', x: 20, y: 82, description: 'high-automation / low-price' },
+          { id: 'mid-auto-mid-price', label: 'Gap B\nMid Auto / Mid Price', x: 38, y: 55, description: 'balanced automation / mid-price' },
+        ],
+        timestamp,
+      }
+      setMessages(prev => [...prev, demoMessage])
+      return true
+    }
+
+    if (action === 'Generate competitor language map') {
+      const demoMessage: GapMapMessage = {
+        id: `${Date.now()}-language-map-demo`,
+        role: 'agent',
+        type: 'gapmap',
+        stage: 'research',
+        intro: 'Plotted competitor messaging by specificity and proof depth to reveal language whitespace.',
+        title: 'Competitor Language Map',
+        xLabel: 'Message Specificity (generic -> specific)',
+        yLabel: 'Proof Depth (claims -> evidence)',
+        competitors: [
+          { name: 'Apollo', x: 42, y: 34 },
+          { name: 'Outreach', x: 56, y: 48 },
+          { name: 'Clay', x: 63, y: 59 },
+          { name: 'Lemlist', x: 49, y: 41 },
+        ],
+        gaps: [
+          { id: 'high-specific-high-proof', label: 'Gap A\nHigh Specific / High Proof', x: 82, y: 82, description: 'high-specificity / high-proof messaging' },
+          { id: 'mid-specific-high-proof', label: 'Gap B\nMid Specific / High Proof', x: 66, y: 78, description: 'mid-specificity / high-proof messaging' },
+        ],
+        timestamp,
+      }
+      setMessages(prev => [...prev, demoMessage])
+      return true
+    }
+
+    if (action === 'Generate audience pain map') {
+      const demoMessage: GapMapMessage = {
+        id: `${Date.now()}-pain-map-demo`,
+        role: 'agent',
+        type: 'gapmap',
+        stage: 'research',
+        intro: 'Mapped audience pain clusters by urgency and commercial impact to prioritize targeting.',
+        title: 'Audience Pain Map',
+        xLabel: 'Pain Urgency (low -> high)',
+        yLabel: 'Revenue Impact (low -> high)',
+        competitors: [
+          { name: 'Manual Prospecting', x: 72, y: 83 },
+          { name: 'Low Reply Rates', x: 78, y: 76 },
+          { name: 'Tool Sprawl', x: 61, y: 58 },
+          { name: 'Poor Personalization', x: 81, y: 88 },
+        ],
+        gaps: [
+          { id: 'urgent-high-impact', label: 'Gap A\nUrgent + High Impact', x: 90, y: 90, description: 'urgent high-impact pain' },
+          { id: 'mid-urgent-high-impact', label: 'Gap B\nMid Urgent + High Impact', x: 72, y: 84, description: 'mid-urgent high-impact pain' },
+        ],
+        timestamp,
+      }
+      setMessages(prev => [...prev, demoMessage])
+      return true
+    }
+
+    if (action === 'Generate channel attention map') {
+      const demoMessage: ReachMapMessage = {
+        id: `${Date.now()}-channel-map-demo`,
+        role: 'agent',
+        type: 'reachmap',
+        stage: 'feedback',
+        intro: 'Built channel attention map from recent engagement data so you can reallocate effort quickly.',
+        title: 'Campaign Attention Map: LinkedIn vs Email vs Twitter',
+        channels: [
+          { id: 'linkedin', label: 'LinkedIn', replyRate: 17, x: 67, y: 58, color: '#111111' },
+          { id: 'email', label: 'Email', replyRate: 3, x: 30, y: 32, color: '#555555' },
+          { id: 'twitter', label: 'Twitter', replyRate: 7, x: 78, y: 24, color: '#777777' },
+        ],
+        timestamp,
+      }
+      setMessages(prev => [...prev, demoMessage])
+      return true
+    }
+
+    return false
+  }
+
   const quickActions = activeTab === 'intelligence'
     ? [
         'Generate positioning gap map',
@@ -1614,6 +1980,7 @@ export default function ChatWorkspace({
       ]
 
   const showEmptyWorkspace = messages.length === 0 && !typing
+  const forceOutreachQueueView = activeTab === 'outreach'
   const handleQuickPrompt = (prompt: string) => {
     if (prompt === BATTLE_CARD_DEMO_LABEL) {
       void submitPrompt(BATTLE_CARD_DEMO_PROMPT)
@@ -1662,10 +2029,21 @@ export default function ChatWorkspace({
         style={{
           flex: 1,
           overflowY: 'auto',
-          padding: showEmptyWorkspace ? '0' : '24px 24px 8px',
+          padding: showEmptyWorkspace || forceOutreachQueueView ? '0' : '24px 24px 8px',
         }}
       >
-        {showEmptyWorkspace ? (
+        {forceOutreachQueueView ? (
+          <EmptyWorkspaceState
+            activeTab={activeTab}
+            selectedGapId={selectedGapId}
+            onSelectGap={handleGapSelect}
+            contentChannelId={contentChannelId}
+            onMoveContent={handleMoveContent}
+            selectedHistorySourceId={selectedHistorySourceId}
+            onHistorySourceSelect={onHistorySourceSelect}
+            sessionThreadId={sessionThreadId}
+          />
+        ) : showEmptyWorkspace ? (
           activeTab === 'content' && showNewChatLanding ? (
             <EmptyLandingState
               input={input}
@@ -1682,6 +2060,7 @@ export default function ChatWorkspace({
               onMoveContent={handleMoveContent}
               selectedHistorySourceId={selectedHistorySourceId}
               onHistorySourceSelect={onHistorySourceSelect}
+              sessionThreadId={sessionThreadId}
             />
           )
         ) : (
@@ -1694,6 +2073,10 @@ export default function ChatWorkspace({
               contentChannelId={contentChannelId}
               onMoveContent={handleMoveContent}
               onDeployVariant={deployVariant}
+              sessionThreadId={sessionThreadId}
+              deployEmailCampaign={deployEmailCampaign}
+              deployingMessageIds={deployingMessageIds}
+              deployErrors={deployErrors}
               isStreaming={
                 typing &&
                 index === messages.length - 1 &&
@@ -1708,7 +2091,7 @@ export default function ChatWorkspace({
       </div>
 
       {/* Input */}
-      {!showEmptyWorkspace && (
+      {!showEmptyWorkspace && !forceOutreachQueueView && (
         <div
           style={{
             padding: '12px 20px 16px',
@@ -1722,6 +2105,16 @@ export default function ChatWorkspace({
               <button
                 key={action}
                 onClick={() => {
+                  if (activeTab === 'intelligence' && appendIntelligenceDemo(action)) {
+                    onSessionActivity?.({
+                      threadId: sessionThreadId,
+                      title: action,
+                      subtitle: 'Demo generated',
+                      stage: 'research',
+                      timestamp: new Date().toLocaleString(),
+                    })
+                    return
+                  }
                   if (action === 'Generate LinkedIn post') {
                     handleGenerateLinkedInPost()
                     return
@@ -1785,6 +2178,7 @@ export default function ChatWorkspace({
               rows={1}
               style={{
                 flex: 1,
+                minHeight: 44,
                 resize: 'none',
                 border: 'none',
                 background: 'transparent',
@@ -1792,8 +2186,8 @@ export default function ChatWorkspace({
                 color: 'var(--text-primary)',
                 lineHeight: 1.6,
                 fontFamily: 'var(--font-sans)',
-                maxHeight: 120,
-                overflow: 'auto',
+                maxHeight: 180,
+                overflowY: 'hidden',
               }}
             />
             <button

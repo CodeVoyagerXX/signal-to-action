@@ -246,7 +246,6 @@ export default function Sidebar({ activeTab, onNavigate, onNewChat, onClearCurre
                 onClick={() => onSelectRecent(item.id)}
                 style={{
                   width: '100%',
-                  border: 'none',
                   background: isActiveRecent ? 'var(--signal-glow)' : 'transparent',
                   textAlign: 'left',
                   borderRadius: 8,
