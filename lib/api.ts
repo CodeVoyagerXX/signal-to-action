@@ -62,6 +62,22 @@ export interface LaunchCampaignResponse {
 	prospects_queued?: number
 }
 
+export interface ApproveProspectsPayload {
+	thread_id: string
+	approved?: boolean
+	prospects?: string[]
+}
+
+export interface ApproveProspectsResponse {
+	response?: string
+	action?: string
+	state?: {
+		approved_count?: number
+		pending_prospects?: number
+		outreach_status?: unknown[]
+	}
+}
+
 interface StreamHandlers {
 	onChunk: (chunk: AnalyseStreamChunk) => void
 	signal?: AbortSignal
@@ -308,4 +324,33 @@ export async function launchCampaign(payload: {
 	}
 
 	throw lastError ?? new Error('Unable to launch outreach campaign.')
+}
+
+export async function approveProspects(payload: ApproveProspectsPayload): Promise<ApproveProspectsResponse> {
+	let lastError: unknown
+
+	for (const baseUrl of API_BASES) {
+		try {
+			const response = await fetch(`${baseUrl}/v1/analyse/approve`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					thread_id: payload.thread_id,
+					approved: payload.approved ?? true,
+					prospects: payload.prospects ?? [],
+				}),
+			})
+
+			if (!response.ok) {
+				const bodyText = await response.text()
+				throw new Error(bodyText || `Request failed (${response.status})`)
+			}
+
+			return (await response.json()) as ApproveProspectsResponse
+		} catch (error) {
+			lastError = error
+		}
+	}
+
+	throw lastError ?? new Error('Unable to approve prospects.')
 }
