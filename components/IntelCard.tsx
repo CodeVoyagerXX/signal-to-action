@@ -1,6 +1,6 @@
 'use client'
 
-import { TrendingUp, TrendingDown, Minus, ExternalLink } from 'lucide-react'
+import { TrendingUp, TrendingDown, Minus, ExternalLink, Globe } from 'lucide-react'
 import { useTypingAnimation } from '@/hooks/useTypingAnimation'
 
 interface Signal {
@@ -14,10 +14,15 @@ interface IntelCardProps {
   summary: string
   signals: Signal[]
   sources?: number
+  sourceDetails?: Array<{
+    id: string
+    domain: string
+    url: string
+  }>
   isStreaming?: boolean
 }
 
-export default function IntelCard({ title, summary, signals, sources, isStreaming = false }: IntelCardProps) {
+export default function IntelCard({ title, summary, signals, sources, sourceDetails, isStreaming = false }: IntelCardProps) {
   const displayTitle = useTypingAnimation({ text: title, isActive: isStreaming })
   const displaySummary = useTypingAnimation({ text: summary, isActive: isStreaming })
   
@@ -110,6 +115,44 @@ export default function IntelCard({ title, summary, signals, sources, isStreamin
             )
           })}
         </div>
+
+        {/* Sources Section */}
+        {sourceDetails && sourceDetails.length > 0 && (
+          <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+            <p style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>
+              Sources
+            </p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {sourceDetails.map((source, idx) => (
+                <a
+                  key={source.id}
+                  href={source.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    borderRadius: 999,
+                    border: '1px solid var(--border-bright)',
+                    background: 'var(--bg-elevated)',
+                    color: 'var(--text-secondary)',
+                    fontSize: 10,
+                    fontFamily: 'var(--font-mono)',
+                    padding: '4px 10px',
+                    textDecoration: 'none',
+                    transition: 'all 0.15s ease',
+                  }}
+                  className="source-tag"
+                >
+                  <span style={{ opacity: 0.5 }}>[{idx + 1}]</span>
+                  <span>{source.domain}</span>
+                  <ExternalLink size={10} style={{ opacity: 0.6 }} />
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

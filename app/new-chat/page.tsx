@@ -130,6 +130,14 @@ export default function NewChatPage() {
   }
 
   const handleNewChat = () => {
+    // If the current session already has no messages, don't create a new one.
+    if (!sessionHasMessages(sessionThreadId)) {
+      setShowNewChatLanding(true)
+      setActiveTab('content')
+      setWorkspaceSessionId(prev => prev + 1)
+      return
+    }
+
     const nextThreadId = createSessionId()
     setSessionThreadId(nextThreadId)
     setRecentSessions(prev => {
@@ -149,6 +157,18 @@ export default function NewChatPage() {
     setActiveTab('content')
     setWorkspaceSessionId(prev => prev + 1)
     setShowNewChatLanding(!sessionHasMessages(selected.threadId))
+  }
+
+  const handleDeleteRecent = (itemId: string) => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(`${SESSION_STORAGE_PREFIX}${itemId}`)
+    }
+
+    setRecentSessions(prev => prev.filter(item => item.id !== itemId))
+
+    if (itemId === sessionThreadId) {
+      handleNewChat()
+    }
   }
 
   const handleSessionActivity = (activity: {
@@ -208,6 +228,7 @@ export default function NewChatPage() {
         historyItems={historyItems}
         activeRecentId={sessionThreadId}
         onSelectRecent={handleSelectRecent}
+        onDeleteRecent={handleDeleteRecent}
       />
       <ChatWorkspace
         activeTab={activeTab}

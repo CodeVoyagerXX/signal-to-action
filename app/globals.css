@@ -173,3 +173,22 @@ input, textarea {
   color: #555555;
   border: 1px solid rgba(0, 0, 0, 0.28);
 }
+
+.session-item {
+  position: relative;
+}
+
+.delete-session-btn {
+  opacity: 0;
+  transition: all 0.15s ease;
+}
+
+.session-item:hover .delete-session-btn {
+  opacity: 1;
+}
+
+.delete-session-btn:hover {
+  background: rgba(255, 0, 0, 0.08) !important;
+  color: #ff4d4d !important;
+}
+

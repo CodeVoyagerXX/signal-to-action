@@ -26,6 +26,7 @@ interface BaseMessage {
   role: MessageRole
   stage?: Stage
   timestamp: string
+  sourceDetails?: Array<{ id: string; domain: string; url: string }>
 }
 
 interface BattleCardMessage extends BaseMessage {
@@ -615,7 +616,7 @@ function MessageBubble({
                 ))}
               </div>
             )}
-            <StreamResponseCard text={msg.content} isStreaming={isStreaming} />
+            <StreamResponseCard text={msg.content} isStreaming={isStreaming} sourceDetails={msg.sourceDetails} />
           </>
         )}
 
@@ -629,6 +630,7 @@ function MessageBubble({
               summary={msg.summary}
               signals={msg.signals}
               sources={msg.sources}
+              sourceDetails={msg.sourceDetails}
               isStreaming={isStreaming}
             />
           </>
@@ -671,16 +673,18 @@ function MessageBubble({
             <div style={{ marginBottom: 8 }}>
               <StreamResponseCard text={msg.intro} isStreaming={isStreaming} />
             </div>
-            <GapMapCard
-              title={msg.title}
-              xLabel={msg.xLabel}
-              yLabel={msg.yLabel}
-              competitors={msg.competitors}
-              gaps={msg.gaps}
-              selectedGapId={selectedGapId}
-              onSelectGap={onSelectGap}
-              isStreaming={isStreaming}
-            />
+            {Array.isArray(msg.competitors) && msg.competitors.length > 0 && (
+              <GapMapCard
+                title={msg.title}
+                xLabel={msg.xLabel}
+                yLabel={msg.yLabel}
+                competitors={msg.competitors}
+                gaps={msg.gaps}
+                selectedGapId={selectedGapId}
+                onSelectGap={onSelectGap}
+                isStreaming={isStreaming}
+              />
+            )}
           </>
         )}
 
@@ -749,12 +753,14 @@ function MessageBubble({
             <div style={{ marginBottom: 8 }}>
               <StreamResponseCard text={msg.intro} isStreaming={isStreaming} />
             </div>
-            <FlyerCard
-              title={msg.title}
-              intro={msg.intro}
-              flyers={msg.flyers}
-              isStreaming={isStreaming}
-            />
+            {Array.isArray(msg.flyers) && msg.flyers.length > 0 && (
+              <FlyerCard
+                title={msg.title}
+                intro={msg.intro}
+                flyers={msg.flyers}
+                isStreaming={isStreaming}
+              />
+            )}
           </>
         )}
 
@@ -941,6 +947,12 @@ function EmptyWorkspaceState({
               { label: 'Pricing pressure', sentiment: 'negative', detail: 'Race-to-bottom on per-seat pricing is emerging. Avoid competing here.' },
             ]}
             sources={34}
+            sourceDetails={[
+              { id: 'src-1', domain: 'g2.com', url: 'https://g2.com' },
+              { id: 'src-2', domain: 'linkedin.com', url: 'https://linkedin.com' },
+              { id: 'src-3', domain: 'revgenius.com', url: 'https://revgenius.com' },
+              { id: 'src-4', domain: 'cbinsights.com', url: 'https://cbinsights.com' },
+            ]}
           />
 
           <GapMapCard
@@ -1159,10 +1171,13 @@ export default function ChatWorkspace({
   }
 
   const isEmailSequenceResponseChunk = (chunk: AnalyseStreamChunk): boolean => {
+    const asset = chunk.asset as Record<string, unknown> | undefined
     const action = (chunk.action || '').toLowerCase()
     const node = (chunk.node || '').toLowerCase()
     const text = chunk.text || ''
 
+    // Ignore stale email sequence assets attached to generic chat turns.
+    if (!asset?.email_sequence) return false
     if (/\[Drafted:\s*email_sequence\]/i.test(text)) return true
     if (action.includes('generate_email_sequence') || action.includes('email_sequence')) return true
     if (node.includes('generate_email_sequence')) return true
@@ -1171,10 +1186,13 @@ export default function ChatWorkspace({
   }
 
   const isBattleCardResponseChunk = (chunk: AnalyseStreamChunk): boolean => {
+    const asset = chunk.asset as Record<string, unknown> | undefined
     const action = (chunk.action || '').toLowerCase()
     const node = (chunk.node || '').toLowerCase()
     const text = chunk.text || ''
 
+    // Ignore stale battle card assets attached to generic chat turns.
+    if (!asset?.battle_card) return false
     if (/\[Drafted:\s*battle_card\]/i.test(text)) return true
     if (action.includes('generate_battle_card') || action.includes('battle_card')) return true
     if (node.includes('generate_battle_card')) return true
@@ -1183,11 +1201,12 @@ export default function ChatWorkspace({
   }
 
   const isLinkedInPostResponseChunk = (chunk: AnalyseStreamChunk): boolean => {
+    const asset = chunk.asset as Record<string, unknown> | undefined
     const action = (chunk.action || '').toLowerCase()
     const node = (chunk.node || '').toLowerCase()
-    const asset = chunk.asset as Record<string, unknown> | undefined
 
-    if (asset?.linkedin_posts) return true
+    // Ignore stale linkedin assets attached to generic chat turns.
+    if (!asset?.linkedin_posts) return false
     if (action.includes('generate_linkedin_post') || action.includes('linkedin_post') || action.includes('linkedin_posts')) return true
     if (node.includes('generate_linkedin_post') || node.includes('linkedin_post') || node.includes('linkedin_posts')) return true
 
@@ -1195,12 +1214,13 @@ export default function ChatWorkspace({
   }
 
   const isFlyerResponseChunk = (chunk: AnalyseStreamChunk): boolean => {
+    const asset = chunk.asset as Record<string, unknown> | undefined
     const action = (chunk.action || '').toLowerCase()
     const node = (chunk.node || '').toLowerCase()
     const text = (chunk.text || '').toLowerCase()
-    const asset = chunk.asset as Record<string, unknown> | undefined
 
-    if (asset?.flyers || asset?.flyer) return true
+    // Ignore stale flyer assets attached to generic chat turns.
+    if (!asset?.flyers && !asset?.flyer) return false
     if (action.includes('flyer') || action.includes('generate_flyer')) return true
     if (node.includes('flyer') || node.includes('generate_flyer')) return true
     if (text.includes('[drafted: flyer') || text.includes('[drafted: flyers')) return true
@@ -1221,6 +1241,19 @@ export default function ChatWorkspace({
       text.includes('approve prospects') ||
       text.includes('approved prospects')
     )
+  }
+
+  const isCompetitiveMapChunk = (chunk: AnalyseStreamChunk): boolean => {
+    const asset = chunk.asset as Record<string, unknown> | undefined
+    const action = (chunk.action || '').toLowerCase()
+    const node = (chunk.node || '').toLowerCase()
+
+    // Ignore stale map assets attached to generic chat turns.
+    if (!asset?.competitive_map) return false
+    if (action.includes('competitive_map') || action.includes('competitivemap')) return true
+    if (node.includes('competitive_map') || node.includes('competitivemap')) return true
+
+    return false
   }
 
   const parseFlyersFromText = (rawText?: string): FlyersAsset | null => {
@@ -1339,6 +1372,82 @@ export default function ChatWorkspace({
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       intro: introText || 'Review pending prospects and approve the ones you want to include in outreach.',
       pendingProspects,
+    }
+  }
+
+  const buildCompetitiveMapMessage = (chunk: AnalyseStreamChunk, streamMessageId: string): GapMapMessage | null => {
+    if (!isCompetitiveMapChunk(chunk)) return null
+
+    const asset = chunk.asset as Record<string, unknown> | undefined
+    const mapData = asset?.competitive_map as Record<string, any> | undefined
+
+    if (!mapData || typeof mapData !== 'object') return null
+
+    const rawCompetitors = Array.isArray(mapData.competitors) ? mapData.competitors : []
+    if (rawCompetitors.length === 0) return null
+
+    // Scale x/y from 0-1 range to 0-100 range for chart
+    const competitors = rawCompetitors.map((comp: any) => ({
+      name: comp.label || comp.name || 'Unnamed Competitor',
+      x: Math.round(Number(comp.x ?? 0.5) * 100),
+      y: Math.round(Number(comp.y ?? 0.5) * 100),
+    })).filter((comp: { name: string; x: number; y: number }) => Number.isFinite(comp.x) && Number.isFinite(comp.y))
+
+    if (competitors.length === 0) return null
+
+    // Generate intelligent gap zones based on competitor positions
+    const gaps: GapZone[] = []
+    
+    // Add your position as primary marker
+    if (mapData.your_position) {
+      gaps.push({
+        id: 'your-position',
+        label: mapData.your_position.label || 'Your Position',
+        x: Math.round(Number(mapData.your_position.x ?? 0.85) * 100),
+        y: Math.round(Number(mapData.your_position.y ?? 0.75) * 100),
+        description: 'Your unique positioning in the competitive landscape',
+      })
+    }
+
+    // Generate opportunity gaps in underserved quadrants
+    const competitorXValues: number[] = competitors.map((c: any) => c.x)
+    const competitorYValues: number[] = competitors.map((c: any) => c.y)
+    const avgX = competitorXValues.length > 0 ? competitorXValues.reduce((a: number, b: number) => a + b, 0) / competitorXValues.length : 50
+    const avgY = competitorYValues.length > 0 ? competitorYValues.reduce((a: number, b: number) => a + b, 0) / competitorYValues.length : 50
+
+    // Add gap opportunities in underserved areas
+    const gapOpportunities = [
+      { label: 'High Value\nLow Coverage', x: avgX + 25, y: avgY + 30, id: 'gap-premium' },
+      { label: 'Emerging\nTechnology', x: avgX - 30, y: avgY + 35, id: 'gap-tech' },
+      { label: 'Budget\nFriendly', x: avgX - 35, y: avgY - 25, id: 'gap-budget' },
+    ]
+
+    for (const gap of gapOpportunities) {
+      if (gap.x >= 0 && gap.x <= 100 && gap.y >= 0 && gap.y <= 100) {
+        gaps.push({
+          id: gap.id,
+          label: gap.label,
+          x: Math.round(Math.min(100, Math.max(0, gap.x))),
+          y: Math.round(Math.min(100, Math.max(0, gap.y))),
+          description: `Messaging gap: ${gap.label.replace(/\n/g, ' ')} positioning opportunity`,
+        })
+      }
+    }
+
+    const introText = extractStreamDisplayText(stripDraftedPayloadFromText(chunk.text || ''))
+
+    return {
+      id: streamMessageId,
+      role: 'agent',
+      type: 'gapmap',
+      stage: resolveStage(chunk.action) ?? 'research',
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      intro: introText || 'Competitive positioning analysis based on research intelligence.',
+      title: 'Competitive Intelligence Map',
+      xLabel: 'Market Coverage →',
+      yLabel: 'Product Maturity →',
+      competitors,
+      gaps,
     }
   }
   const isValidVariant = (variant: EmailSequenceVariant): boolean => {
@@ -1538,6 +1647,20 @@ export default function ChatWorkspace({
         return
       }
 
+      const competitiveMapMessage = buildCompetitiveMapMessage(chunk, streamMessageId)
+      if (competitiveMapMessage) {
+        setMessages(prev => {
+          const index = prev.findIndex(msg => msg.id === streamMessageId)
+          if (index === -1) return [...prev, competitiveMapMessage]
+
+          const next = [...prev]
+          next[index] = competitiveMapMessage
+          return next
+        })
+        hasStreamedText = true
+        return
+      }
+
       if (chunk.type === 'thinking') {
         thinkingBlocks.push(chunk)
         setMessages(prev => {
@@ -1570,6 +1693,9 @@ export default function ChatWorkspace({
       const stage = resolveStage(chunk.action)
       const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
+      const asset = chunk.asset as Record<string, any> | undefined
+      const sourceDetails = asset?.source_details || asset?.sources || []
+
       setMessages(prev => {
         const index = prev.findIndex(msg => msg.id === streamMessageId)
         if (index === -1) {
@@ -1584,18 +1710,34 @@ export default function ChatWorkspace({
               content: chunkText,
               timestamp,
               thinkingBlocks: thinkingBlocks.length > 0 ? [...thinkingBlocks] : undefined,
+              sourceDetails: Array.isArray(sourceDetails) && sourceDetails.length > 0 ? sourceDetails : undefined,
             },
           ]
         }
 
         const next = [...prev]
-        const existing = next[index] as TextMessage
+        const existing = next[index]
+        if (existing.type !== 'text') {
+          next[index] = {
+            id: streamMessageId,
+            role: 'agent',
+            type: 'text',
+            stage: stage ?? existing.stage,
+            content: chunkText,
+            timestamp,
+            thinkingBlocks: thinkingBlocks.length > 0 ? [...thinkingBlocks] : undefined,
+          }
+          return next
+        }
+
+        const existingText = existing as TextMessage
         next[index] = {
-          ...existing,
+          ...existingText,
           content: chunkText,
-          stage: stage ?? existing.stage,
+          stage: stage ?? existingText.stage,
           timestamp,
-          thinkingBlocks: thinkingBlocks.length > 0 ? [...thinkingBlocks] : existing.thinkingBlocks,
+          thinkingBlocks: thinkingBlocks.length > 0 ? [...thinkingBlocks] : existingText.thinkingBlocks,
+          sourceDetails: Array.isArray(sourceDetails) && sourceDetails.length > 0 ? sourceDetails : existingText.sourceDetails,
         }
         return next
       })
@@ -1617,6 +1759,8 @@ export default function ChatWorkspace({
 
             if (chunk.done) {
               streamDone = true
+              // Close the reader immediately so UI exits streaming state promptly.
+              abortController.abort()
               return
             }
 
@@ -1624,6 +1768,21 @@ export default function ChatWorkspace({
           },
         }
       )
+
+      if (!hasStreamedText && streamDone) {
+        setMessages(prev => [
+          ...prev,
+          {
+            id: `${Date.now()}-stream-fallback`,
+            role: 'agent',
+            type: 'text',
+            stage: 'feedback',
+            content: 'Analysis completed, but no displayable response payload was returned. Please try again or run research first.',
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            thinkingBlocks: thinkingBlocks.length > 0 ? [...thinkingBlocks] : undefined,
+          },
+        ])
+      }
 
       if (!hasStreamedText && !streamDone) return
     } catch (error) {
@@ -1700,7 +1859,28 @@ export default function ChatWorkspace({
 
     try {
       const parsed = JSON.parse(raw) as { messages?: Message[] }
-      setMessages(Array.isArray(parsed.messages) ? parsed.messages : [])
+      const hydratedMessages = Array.isArray(parsed.messages) ? parsed.messages : []
+      const sanitizedMessages = hydratedMessages.map((message): Message => {
+        if (message.type !== 'gapmap') return message
+
+        const hasValidCompetitors =
+          Array.isArray(message.competitors) &&
+          message.competitors.length > 0 &&
+          message.competitors.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))
+
+        if (hasValidCompetitors) return message
+
+        return {
+          id: message.id,
+          role: message.role,
+          type: 'text',
+          stage: message.stage,
+          timestamp: message.timestamp,
+          content: message.intro || 'Competitive map data is unavailable for this response.',
+        }
+      })
+
+      setMessages(sanitizedMessages)
     } catch {
       setMessages([])
     }

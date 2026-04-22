@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import {
   Zap, Globe, FileText, BarChart2,
-  Settings, Search, Plus, Users, GitBranch, Briefcase, ChevronDown, ChevronRight
+  Settings, Search, Plus, Users, GitBranch, Briefcase, ChevronDown, ChevronRight, Trash2
 } from 'lucide-react'
 import type { HistoryItem } from './HistoryPanel'
 import type { SidebarTab } from './ContextPanel'
@@ -30,6 +30,7 @@ interface SidebarProps {
   historyItems: HistoryItem[]
   activeRecentId?: string
   onSelectRecent: (itemId: string) => void
+  onDeleteRecent: (itemId: string) => void
 }
 
 const stageColor = {
@@ -39,7 +40,7 @@ const stageColor = {
   feedback: '#777777',
 }
 
-export default function Sidebar({ activeTab, onNavigate, onNewChat, onClearCurrentSessionCache, historyItems, activeRecentId, onSelectRecent }: SidebarProps) {
+export default function Sidebar({ activeTab, onNavigate, onNewChat, onClearCurrentSessionCache, historyItems, activeRecentId, onSelectRecent, onDeleteRecent }: SidebarProps) {
   const [expanded, setExpanded] = useState(false)
   const [navOpen, setNavOpen] = useState(true)
   const [recentOpen, setRecentOpen] = useState(true)
@@ -253,11 +254,15 @@ export default function Sidebar({ activeTab, onNavigate, onNewChat, onClearCurre
                   cursor: 'pointer',
                   marginBottom: 2,
                   border: isActiveRecent ? '1px solid var(--signal-dim)' : '1px solid transparent',
+                  position: 'relative',
+                  display: 'flex',
+                  flexDirection: 'column',
                 }}
+                className="session-item"
                 onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = 'var(--bg-elevated)' }}
                 onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = isActiveRecent ? 'var(--signal-glow)' : 'transparent' }}
               >
-                <p style={{ fontSize: 13, color: isActiveRecent ? 'var(--signal)' : 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginBottom: 2 }}>
+                <p style={{ fontSize: 13, color: isActiveRecent ? 'var(--signal)' : 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginBottom: 2, width: 'calc(100% - 20px)' }}>
                   {item.title}
                 </p>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -266,6 +271,43 @@ export default function Sidebar({ activeTab, onNavigate, onNewChat, onClearCurre
                     {item.timestamp}
                   </span>
                 </div>
+
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onDeleteRecent(item.id)
+                  }}
+                  className="delete-session-btn"
+                  style={{
+                    position: 'absolute',
+                    top: 8,
+                    right: 6,
+                    width: 24,
+                    height: 24,
+                    borderRadius: 4,
+                    border: 'none',
+                    background: 'transparent',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: 'var(--text-muted)',
+                    cursor: 'pointer',
+                    opacity: 0,
+                    transition: 'all 0.1s ease',
+                  }}
+                  onMouseEnter={e => {
+                    e.stopPropagation()
+                    e.currentTarget.style.background = 'rgba(255, 0, 0, 0.1)'
+                    e.currentTarget.style.color = '#ff4d4d'
+                  }}
+                  onMouseLeave={e => {
+                    e.stopPropagation()
+                    e.currentTarget.style.background = 'transparent'
+                    e.currentTarget.style.color = 'var(--text-muted)'
+                  }}
+                >
+                  <Trash2 size={12} />
+                </button>
               </button>
                 )
               })()

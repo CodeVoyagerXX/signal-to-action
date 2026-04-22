@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react'
+import { ExternalLink } from 'lucide-react'
 
 interface StreamResponseCardProps {
   text: string
   isStreaming?: boolean
+  sourceDetails?: Array<{ id: string; domain: string; url: string }>
 }
 
 interface StreamPayload {
@@ -122,7 +124,7 @@ function formatStructuredResponse(text: string): string {
     .trim()
 }
 
-export default function StreamResponseCard({ text, isStreaming = false }: StreamResponseCardProps) {
+export default function StreamResponseCard({ text, isStreaming = false, sourceDetails }: StreamResponseCardProps) {
   const cleaned = extractStreamDisplayText(text)
   const [visibleLength, setVisibleLength] = useState(0)
 
@@ -288,6 +290,45 @@ export default function StreamResponseCard({ text, isStreaming = false }: Stream
           />
         </div>
       )}
+
+      {/* Sources Section */}
+      {!isStreaming && sourceDetails && sourceDetails.length > 0 && (
+        <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+          <p style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>
+            Sources
+          </p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {sourceDetails.map((source, idx) => (
+              <a
+                key={source.id}
+                href={source.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  borderRadius: 999,
+                  border: '1px solid var(--border-bright)',
+                  background: 'var(--bg-elevated)',
+                  color: 'var(--text-secondary)',
+                  fontSize: 10,
+                  fontFamily: 'var(--font-mono)',
+                  padding: '4px 10px',
+                  textDecoration: 'none',
+                  transition: 'all 0.15s ease',
+                }}
+                className="source-tag"
+              >
+                <span style={{ opacity: 0.5 }}>[{idx + 1}]</span>
+                <span>{source.domain}</span>
+                <ExternalLink size={10} style={{ opacity: 0.6 }} />
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
+
