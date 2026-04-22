@@ -11,6 +11,7 @@ interface Variant {
   cta: string
   angle: string
   score?: number
+  linkedin_dm?: string
 }
 
 interface ABCardProps {
@@ -164,6 +165,18 @@ export default function ABCard({ variantA, variantB, onSelect, onDeploy, isStrea
               >
                 <p style={{ fontSize: 11, color: color, fontWeight: 600 }}>→ {variant.cta}</p>
               </div>
+              
+              {/* LinkedIn DM */}
+              {variant.linkedin_dm && (
+                <div style={{ marginTop: 12, padding: '10px', borderRadius: 8, background: 'rgba(10, 102, 194, 0.05)', border: '1px solid rgba(10, 102, 194, 0.1)' }}>
+                  <p style={{ fontSize: 9, color: '#0a66c2', fontFamily: 'var(--font-mono)', marginBottom: 4, letterSpacing: '0.08em', fontWeight: 600 }}>
+                    LINKEDIN OUTREACH
+                  </p>
+                  <p style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.4, margin: 0 }}>
+                    {variant.linkedin_dm}
+                  </p>
+                </div>
+              )}
 
               {/* Score */}
               {variant.score !== undefined && (

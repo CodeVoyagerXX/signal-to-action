@@ -10,6 +10,7 @@ import IntelCard from './IntelCard'
 import GapMapCard from './GapMapCard'
 import ReachMapCard from './ReachMapCard'
 import LinkedInPostCard from '@/components/LinkedInPostCard'
+import LinkedInSequenceCard from './LinkedInSequenceCard'
 import FlyerCard, { type FlyerVariant } from '@/components/FlyerCard'
 import LiveProspectQueue from './LiveProspectQueue'
 import ProspectApprovalCard from './ProspectApprovalCard'
@@ -56,6 +57,7 @@ interface ABMessage extends BaseMessage {
     hook: string
     cta: string
     score?: number
+    linkedin_dm?: string
   }
   variantB: {
     label: string
@@ -64,6 +66,7 @@ interface ABMessage extends BaseMessage {
     hook: string
     cta: string
     score?: number
+    linkedin_dm?: string
   }
 }
 
@@ -139,7 +142,22 @@ interface FlyerMessage extends BaseMessage {
   flyers: FlyerVariant[]
 }
 
-type Message = TextMessage | ABMessage | BattleCardMessage | ClarifyMessage | IntelMessage | GapMapMessage | ReachMapMessage | LinkedInPostMessage | ProspectQueueMessage | ProspectApprovalMessage | FlyerMessage
+interface LinkedInSequenceMessage extends BaseMessage {
+  type: 'linkedinsequence'
+  intro: string
+  variantA: {
+    label: string
+    angle: string
+    linkedin_dm: string
+  }
+  variantB: {
+    label: string
+    angle: string
+    linkedin_dm: string
+  }
+}
+
+type Message = TextMessage | ABMessage | BattleCardMessage | ClarifyMessage | IntelMessage | GapMapMessage | ReachMapMessage | LinkedInPostMessage | ProspectQueueMessage | ProspectApprovalMessage | FlyerMessage | LinkedInSequenceMessage
 
 type EmailSequenceVariant = {
   id?: string
@@ -718,6 +736,20 @@ function MessageBubble({
           </>
         )}
 
+        {msg.type === 'linkedinsequence' && (
+          <>
+            <div style={{ marginBottom: 8 }}>
+              <StreamResponseCard text={msg.intro} isStreaming={isStreaming} />
+            </div>
+            <LinkedInSequenceCard
+              variantA={msg.variantA}
+              variantB={msg.variantB}
+              onDeploy={variant => onDeployVariant(variant, variant === 'A' ? msg.variantA.label : msg.variantB.label)}
+              isStreaming={isStreaming}
+            />
+          </>
+        )}
+
         {msg.type === 'clarify' && (
           <ClarifyCard
             question={msg.question}
@@ -1179,8 +1211,8 @@ export default function ChatWorkspace({
     // Ignore stale email sequence assets attached to generic chat turns.
     if (!asset?.email_sequence) return false
     if (/\[Drafted:\s*email_sequence\]/i.test(text)) return true
-    if (action.includes('generate_email_sequence') || action.includes('email_sequence')) return true
-    if (node.includes('generate_email_sequence')) return true
+    if (action.includes('generate_email_sequence') || action.includes('email_sequence') || action.includes('show_asset')) return true
+    if (node.includes('generate_email_sequence') || node.includes('show_asset')) return true
 
     return false
   }
@@ -1194,8 +1226,8 @@ export default function ChatWorkspace({
     // Ignore stale battle card assets attached to generic chat turns.
     if (!asset?.battle_card) return false
     if (/\[Drafted:\s*battle_card\]/i.test(text)) return true
-    if (action.includes('generate_battle_card') || action.includes('battle_card')) return true
-    if (node.includes('generate_battle_card')) return true
+    if (action.includes('generate_battle_card') || action.includes('battle_card') || action.includes('show_asset')) return true
+    if (node.includes('generate_battle_card') || node.includes('show_asset')) return true
 
     return false
   }
@@ -1207,8 +1239,24 @@ export default function ChatWorkspace({
 
     // Ignore stale linkedin assets attached to generic chat turns.
     if (!asset?.linkedin_posts) return false
-    if (action.includes('generate_linkedin_post') || action.includes('linkedin_post') || action.includes('linkedin_posts')) return true
-    if (node.includes('generate_linkedin_post') || node.includes('linkedin_post') || node.includes('linkedin_posts')) return true
+    if (action.includes('generate_linkedin_post') || action.includes('linkedin_post') || action.includes('linkedin_posts') || action.includes('show_asset')) return true
+    if (node.includes('generate_linkedin_post') || node.includes('linkedin_post') || node.includes('linkedin_posts') || node.includes('show_asset')) return true
+
+    return false
+  }
+  
+  const isLinkedInSequenceChunk = (chunk: AnalyseStreamChunk): boolean => {
+    const asset = chunk.asset as Record<string, unknown> | undefined
+    const action = (chunk.action || '').toLowerCase()
+    const node = (chunk.node || '').toLowerCase()
+    const text = chunk.text || ''
+
+    if (!asset?.email_sequence) return false
+    
+    // Check if it's specifically a LinkedIn sequence
+    if (action.includes('generate_linkedin_outreach') || action.includes('linkedin_sequence') || action.includes('show_asset')) return true
+    if (node.includes('generate_linkedin_outreach') || node.includes('show_asset')) return true
+    if (/\[Drafted:\s*linkedin_sequence\]/i.test(text)) return true
 
     return false
   }
@@ -1221,8 +1269,8 @@ export default function ChatWorkspace({
 
     // Ignore stale flyer assets attached to generic chat turns.
     if (!asset?.flyers && !asset?.flyer) return false
-    if (action.includes('flyer') || action.includes('generate_flyer')) return true
-    if (node.includes('flyer') || node.includes('generate_flyer')) return true
+    if (action.includes('flyer') || action.includes('generate_flyer') || action.includes('show_asset')) return true
+    if (node.includes('flyer') || node.includes('generate_flyer') || node.includes('show_asset')) return true
     if (text.includes('[drafted: flyer') || text.includes('[drafted: flyers')) return true
 
     return false
@@ -1453,8 +1501,8 @@ export default function ChatWorkspace({
   const isValidVariant = (variant: EmailSequenceVariant): boolean => {
     // Check if variant has meaningful data
     const hasAngle = Boolean(variant.angle || variant.hypothesis)
-    const hasBody = Boolean(variant.touch_1?.body || variant.signal_reference)
-    const hasCta = Boolean(variant.touch_1?.cta)
+    const hasBody = Boolean(variant.touch_1?.body || variant.signal_reference || variant.linkedin_dm?.body)
+    const hasCta = Boolean(variant.touch_1?.cta || variant.linkedin_dm?.body)
     
     // At least 2 of these should be present
     return [hasAngle, hasBody, hasCta].filter(Boolean).length >= 2
@@ -1468,9 +1516,42 @@ export default function ChatWorkspace({
       label: `Variant ${label}`,
       angle: variant.angle || variant.hypothesis || 'Email sequence variant',
       subject: firstTouch.subject || undefined,
-      hook: firstTouch.body || variant.signal_reference || 'Generated email sequence variant',
-      cta: firstTouch.cta || 'Review sequence',
+      hook: firstTouch.body || variant.linkedin_dm?.body || variant.signal_reference || 'Generated outreach variant',
+      cta: firstTouch.cta || (variant.linkedin_dm?.body ? 'Send DM' : 'Review sequence'),
       score: undefined,
+      linkedin_dm: variant.linkedin_dm?.body || undefined,
+    }
+  }
+
+  const buildLinkedInSequenceMessage = (chunk: AnalyseStreamChunk, streamMessageId: string): LinkedInSequenceMessage | null => {
+    if (!isLinkedInSequenceChunk(chunk)) return null
+
+    const asset = chunk.asset as Record<string, unknown> | undefined
+    const sequence = asset?.email_sequence as EmailSequenceAsset | undefined
+    const variants = sequence?.variants || []
+
+    if (variants.length === 0) return null
+
+    const first = variants[0]
+    const second = variants[1] || variants[0]
+
+    return {
+      id: streamMessageId,
+      role: 'agent',
+      type: 'linkedinsequence',
+      stage: resolveStage(chunk.action) ?? 'generate',
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      intro: extractStreamDisplayText(stripDraftedPayloadFromText(chunk.text || '')) || 'Generated a LinkedIn DM outreach sequence.',
+      variantA: {
+        label: first.id || 'A',
+        angle: first.angle || first.hypothesis || 'LinkedIn Variant A',
+        linkedin_dm: first.linkedin_dm?.body || 'LinkedIn DM Draft',
+      },
+      variantB: {
+        label: second.id || 'B',
+        angle: second.angle || second.hypothesis || 'LinkedIn Variant B',
+        linkedin_dm: second.linkedin_dm?.body || 'LinkedIn DM Draft',
+      },
     }
   }
 
@@ -1566,6 +1647,7 @@ export default function ChatWorkspace({
     const streamMessageId = `${Date.now()}-stream`
     const abortController = new AbortController()
     streamAbortRef.current = abortController
+    let activeMessageId = streamMessageId
     let hasStreamedText = false
     let streamDone = false
     let thinkingBlocks: AnalyseStreamChunk[] = []
@@ -1577,10 +1659,10 @@ export default function ChatWorkspace({
     }
 
     const upsertStreamMessage = (chunk: AnalyseStreamChunk) => {
-      const battleCardMessage = buildBattleCardMessage(chunk, streamMessageId)
+      const battleCardMessage = buildBattleCardMessage(chunk, activeMessageId)
       if (battleCardMessage) {
         setMessages(prev => {
-          const index = prev.findIndex(msg => msg.id === streamMessageId)
+          const index = prev.findIndex(msg => msg.id === activeMessageId)
           if (index === -1) return [...prev, battleCardMessage]
 
           const next = [...prev]
@@ -1591,10 +1673,10 @@ export default function ChatWorkspace({
         return
       }
 
-      const emailSequenceMessage = buildEmailSequenceMessage(chunk, streamMessageId)
+      const emailSequenceMessage = buildEmailSequenceMessage(chunk, activeMessageId)
       if (emailSequenceMessage) {
         setMessages(prev => {
-          const index = prev.findIndex(msg => msg.id === streamMessageId)
+          const index = prev.findIndex(msg => msg.id === activeMessageId)
           if (index === -1) return [...prev, emailSequenceMessage]
 
           const next = [...prev]
@@ -1605,10 +1687,24 @@ export default function ChatWorkspace({
         return
       }
 
-      const linkedInPostMessage = buildLinkedInPostMessage(chunk, streamMessageId)
+      const linkedInSequenceMessage = buildLinkedInSequenceMessage(chunk, activeMessageId)
+      if (linkedInSequenceMessage) {
+        setMessages(prev => {
+          const index = prev.findIndex(msg => msg.id === activeMessageId)
+          if (index === -1) return [...prev, linkedInSequenceMessage]
+
+          const next = [...prev]
+          next[index] = linkedInSequenceMessage
+          return next
+        })
+        hasStreamedText = true
+        return
+      }
+
+      const linkedInPostMessage = buildLinkedInPostMessage(chunk, activeMessageId)
       if (linkedInPostMessage) {
         setMessages(prev => {
-          const index = prev.findIndex(msg => msg.id === streamMessageId)
+          const index = prev.findIndex(msg => msg.id === activeMessageId)
           if (index === -1) return [...prev, linkedInPostMessage]
 
           const next = [...prev]
@@ -1619,10 +1715,10 @@ export default function ChatWorkspace({
         return
       }
 
-      const flyerMessage = buildFlyerMessage(chunk, streamMessageId)
+      const flyerMessage = buildFlyerMessage(chunk, activeMessageId)
       if (flyerMessage) {
         setMessages(prev => {
-          const index = prev.findIndex(msg => msg.id === streamMessageId)
+          const index = prev.findIndex(msg => msg.id === activeMessageId)
           if (index === -1) return [...prev, flyerMessage]
 
           const next = [...prev]
@@ -1633,10 +1729,10 @@ export default function ChatWorkspace({
         return
       }
 
-      const prospectApprovalMessage = buildProspectApprovalMessage(chunk, streamMessageId)
+      const prospectApprovalMessage = buildProspectApprovalMessage(chunk, activeMessageId)
       if (prospectApprovalMessage) {
         setMessages(prev => {
-          const index = prev.findIndex(msg => msg.id === streamMessageId)
+          const index = prev.findIndex(msg => msg.id === activeMessageId)
           if (index === -1) return [...prev, prospectApprovalMessage]
 
           const next = [...prev]
@@ -1647,10 +1743,10 @@ export default function ChatWorkspace({
         return
       }
 
-      const competitiveMapMessage = buildCompetitiveMapMessage(chunk, streamMessageId)
+      const competitiveMapMessage = buildCompetitiveMapMessage(chunk, activeMessageId)
       if (competitiveMapMessage) {
         setMessages(prev => {
-          const index = prev.findIndex(msg => msg.id === streamMessageId)
+          const index = prev.findIndex(msg => msg.id === activeMessageId)
           if (index === -1) return [...prev, competitiveMapMessage]
 
           const next = [...prev]
@@ -1664,7 +1760,7 @@ export default function ChatWorkspace({
       if (chunk.type === 'thinking') {
         thinkingBlocks.push(chunk)
         setMessages(prev => {
-          const index = prev.findIndex(msg => msg.id === streamMessageId)
+          const index = prev.findIndex(msg => msg.id === activeMessageId)
           if (index !== -1) {
             const next = [...prev]
             const existing = next[index] as TextMessage
@@ -1675,7 +1771,7 @@ export default function ChatWorkspace({
           return [
             ...prev,
             {
-              id: streamMessageId,
+              id: activeMessageId,
               role: 'agent',
               type: 'text',
               content: '',
@@ -1697,13 +1793,13 @@ export default function ChatWorkspace({
       const sourceDetails = asset?.source_details || asset?.sources || []
 
       setMessages(prev => {
-        const index = prev.findIndex(msg => msg.id === streamMessageId)
+        const index = prev.findIndex(msg => msg.id === activeMessageId)
         if (index === -1) {
           hasStreamedText = true
           return [
             ...prev,
             {
-              id: streamMessageId,
+              id: activeMessageId,
               role: 'agent',
               type: 'text',
               stage,
@@ -1718,15 +1814,19 @@ export default function ChatWorkspace({
         const next = [...prev]
         const existing = next[index]
         if (existing.type !== 'text') {
-          next[index] = {
-            id: streamMessageId,
+          // If the existing message is not a text message (e.g., a card),
+          // we don't want to overwrite it with conversational text.
+          // Instead, we start a new text message.
+          activeMessageId = `${Date.now()}-stream-${Math.random().toString(36).substring(2, 7)}`
+          next.push({
+            id: activeMessageId,
             role: 'agent',
             type: 'text',
             stage: stage ?? existing.stage,
             content: chunkText,
             timestamp,
             thinkingBlocks: thinkingBlocks.length > 0 ? [...thinkingBlocks] : undefined,
-          }
+          })
           return next
         }
 
